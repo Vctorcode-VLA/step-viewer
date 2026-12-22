@@ -1,0 +1,14 @@
+* text=auto
+
+*.sh   text eol=lf
+gradlew text eol=lf
+*.bat  text eol=crlf
+
+*.docx binary
+*.png  binary
+*.jpg  binary
+*.ico  binary
+
+# STEP 样例按原始字节保存，避免换行转换影响解析测试
+*.step -text
+*.stp  -text

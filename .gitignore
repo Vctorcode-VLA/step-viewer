@@ -1,0 +1,60 @@
+# CAD 模型：一律不进仓库，避免误传公司图纸
+# 例外：tests/samples/ 下的小型公开样例
+*.[sS][tT][eE][pP]
+*.[sS][tT][pP]
+*.[sS][tT][pP][zZ]
+!/tests/samples/**/*.step
+!/tests/samples/**/*.stp
+
+# 构建产物
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+CMakeLists.txt.user*
+compile_commands.json
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.so
+*.exe
+*.pdb
+*.ilk
+
+# 依赖
+vcpkg_installed/
+_deps/
+
+# 安卓
+.gradle/
+local.properties
+*.apk
+*.aab
+
+# 签名与密钥
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.pem
+.env
+.env.*
+
+# 应用运行时缓存
+*.sqlite
+*.sqlite-*
+*.db
+
+# 编辑器与系统
+.vs/
+.vscode/
+.idea/
+.qtcreator/
+.claude/settings.local.json
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
