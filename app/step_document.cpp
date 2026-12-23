@@ -12,13 +12,10 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
-#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
-#include <QScopeGuard>
-#include <QStandardPaths>
 #include <QThread>
 
 #include "app/power_throttling.h"
@@ -31,18 +28,6 @@ constexpr uint kLoaderStackBytes = 64 * 1024 * 1024;
 constexpr qint64 kFileBlockBytes = 1024 * 1024;
 constexpr qint64 kProgressIntervalMs = 80;
 constexpr double kUnknownProgress = -1.0;
-
-// 放在缓存目录：系统备份和换机迁移都不包含它
-QString ImportCopyPath()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-        + QStringLiteral("/import.step");
-}
-
-QString ModelCacheDirectory()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/models");
-}
 
 std::filesystem::path ToPath(const QString& file)
 {
@@ -101,38 +86,6 @@ private:
     QElapsedTimer m_sinceSent;
 };
 
-// content:// 地址只能经系统接口读取，OpenCASCADE 需要真实路径，所以先复制到应用私有的缓存目录
-void CopyToPrivateFile(const QString& contentUrl, const QString& target,
-                       const std::atomic<bool>& cancelRequested)
-{
-    QFile source(contentUrl);
-    if (!source.open(QIODevice::ReadOnly)) {
-        throw std::runtime_error("无法读取这个文件：" + source.errorString().toStdString());
-    }
-    QDir().mkpath(QFileInfo(target).path());
-    QFile copy(target);
-    if (!copy.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        throw std::runtime_error("无法写入应用目录：" + copy.errorString().toStdString());
-    }
-    QByteArray block(kFileBlockBytes, Qt::Uninitialized);
-    for (;;) {
-        ThrowIfCancelled(cancelRequested);
-        const qint64 count = source.read(block.data(), block.size());
-        if (count < 0) {
-            throw std::runtime_error("读取时出错：" + source.errorString().toStdString());
-        }
-        if (count == 0) {
-            break;
-        }
-        if (copy.write(block.constData(), count) != count) {
-            throw std::runtime_error("复制文件时出错，可能是存储空间不足：" + copy.errorString().toStdString());
-        }
-    }
-    if (!copy.flush()) {
-        throw std::runtime_error("复制文件时出错，可能是存储空间不足：" + copy.errorString().toStdString());
-    }
-}
-
 QByteArray HashFileContents(const QString& path, ProgressReporter& progress,
                             const std::atomic<bool>& cancelRequested)
 {
@@ -175,8 +128,8 @@ std::shared_ptr<const LoadedModel> CheckedModel(LoadedModel&& model)
     return std::make_shared<const LoadedModel>(std::move(model));
 }
 
-std::shared_ptr<const LoadedModel> LoadFile(const QString& file, bool useCache,
-                                            ProgressReporter& progress,
+std::shared_ptr<const LoadedModel> LoadFile(const QString& file, const LibraryPaths& paths,
+                                            bool useCache, ProgressReporter& progress,
                                             const std::atomic<bool>& cancelRequested)
 {
     const auto stamp = FileStamp(file);
@@ -184,8 +137,7 @@ std::shared_ptr<const LoadedModel> LoadFile(const QString& file, bool useCache,
     if (useCache) {
         const QByteArray hash = HashFileContents(file, progress, cancelRequested);
         progress.report(CheckingStep(), kUnknownProgress); // 读缓存没有细分进度
-        cacheFile = ToPath(ModelCacheDirectory() + QLatin1Char('/') + QString::fromLatin1(hash.toHex())
-                           + QStringLiteral(".stepcache"));
+        cacheFile = ToPath(paths.modelCacheFile(QString::fromLatin1(hash.toHex())));
         if (std::optional<LoadedModel> cached = ReadModelCache(cacheFile)) {
             return CheckedModel(std::move(*cached));
         }
@@ -213,16 +165,6 @@ std::shared_ptr<const LoadedModel> LoadFile(const QString& file, bool useCache,
     return model;
 }
 
-std::shared_ptr<const LoadedModel> LoadContentUrl(const QString& contentUrl, bool useCache,
-                                                  ProgressReporter& progress,
-                                                  const std::atomic<bool>& cancelRequested)
-{
-    const QString copy = ImportCopyPath();
-    const auto removeCopy = qScopeGuard([&copy] { QFile::remove(copy); });
-    CopyToPrivateFile(contentUrl, copy, cancelRequested);
-    return LoadFile(copy, useCache, progress, cancelRequested);
-}
-
 } // namespace
 
 // 一次读入。由界面线程和后台线程共同持有，谁先结束都不会留下悬空指针。
@@ -233,11 +175,11 @@ struct StepDocument::LoadJob {
     QString errorText;
 };
 
-StepDocument::StepDocument(bool useCache, QObject* parent) : QObject(parent), m_useCache(useCache)
+StepDocument::StepDocument(const LibraryPaths& paths, bool useCache, QObject* parent)
+    : QObject(parent), m_paths(paths), m_useCache(useCache)
 {
-    // 上次在读入过程中退出或被系统结束时会留下副本和没有写完的缓存
-    QFile::remove(ImportCopyPath());
-    RemoveStaleCacheTempFiles(ToPath(ModelCacheDirectory()));
+    // 上次在读入过程中退出或被系统结束时会留下没有写完的缓存
+    RemoveStaleCacheTempFiles(ToPath(m_paths.modelCacheDir));
 }
 
 bool StepDocument::cancelling() const
@@ -245,34 +187,28 @@ bool StepDocument::cancelling() const
     return m_job && m_job->cancelRequested;
 }
 
-void StepDocument::open(const QUrl& url)
+void StepDocument::open(const QUrl& url, const QString& displayName)
 {
     if (m_state == Loading) {
         return;
     }
-    const bool isContentUrl = url.scheme() == QLatin1String("content");
-    if (!isContentUrl && !url.isLocalFile()) {
+    if (!url.isLocalFile()) {
         rejectFile(QStringLiteral("只能打开本机上的文件"));
         return;
     }
-    // 系统按地址的原文核对读取授权，content 地址里的编码字符不能解码
-    const QString source = isContentUrl ? url.toString(QUrl::FullyEncoded) : url.toLocalFile();
-    const QFileInfo info(source);
-    const QString name = info.fileName(); // content 地址由 Qt 查询显示名
-    // 取不到显示名时无从判断类型，直接尝试读取
-    if (!name.isEmpty()) {
-        const QString suffix = QFileInfo(name).suffix().toLower();
-        if (suffix != QLatin1String("step") && suffix != QLatin1String("stp")) {
-            rejectFile(QStringLiteral("“%1”不是 STEP 文件（.step 或 .stp）").arg(name));
-            return;
-        }
+    const QString source = url.toLocalFile();
+    const QString name = displayName.isEmpty() ? QFileInfo(source).fileName() : displayName;
+    const QString suffix = QFileInfo(name).suffix().toLower();
+    if (suffix != QLatin1String("step") && suffix != QLatin1String("stp")) {
+        rejectFile(QStringLiteral("“%1”不是 STEP 文件（.step 或 .stp）").arg(name));
+        return;
     }
 
     const auto job = std::make_shared<LoadJob>();
     m_job = job;
     m_errorText.clear();
-    m_loadingFileName = name.isEmpty() ? QStringLiteral("已导入文件") : name;
-    m_loadingStep = isContentUrl || m_useCache ? CheckingStep() : StepText(LoadStage::ReadFile);
+    m_loadingFileName = name;
+    m_loadingStep = m_useCache ? CheckingStep() : StepText(LoadStage::ReadFile);
     m_loadingProgress = kUnknownProgress;
     m_state = Loading;
     emit progressChanged();
@@ -290,13 +226,11 @@ void StepDocument::open(const QUrl& url)
             },
             Qt::QueuedConnection);
     };
-    QThread* worker = QThread::create([job, source, isContentUrl, useCache = m_useCache, sendProgress] {
+    QThread* worker = QThread::create([job, source, paths = m_paths, useCache = m_useCache, sendProgress] {
         const PowerThrottlingDisabler fullSpeed;
         ProgressReporter progress(sendProgress);
         try {
-            job->model = isContentUrl
-                ? LoadContentUrl(source, useCache, progress, job->cancelRequested)
-                : LoadFile(source, useCache, progress, job->cancelRequested);
+            job->model = LoadFile(source, paths, useCache, progress, job->cancelRequested);
         } catch (const LoadCancelled&) {
             // 由 finishLoading 按取消标志处理
         } catch (const std::bad_alloc&) {
@@ -331,6 +265,24 @@ void StepDocument::clearError()
     m_errorText.clear();
     if (m_state == Error) {
         m_state = Idle;
+    }
+    emit changed();
+}
+
+void StepDocument::close()
+{
+    if (m_state == Loading) {
+        return;
+    }
+    const bool hadModel = hasModel();
+    m_model.reset();
+    m_fileName.clear();
+    m_instanceCount = 0;
+    m_triangleCount = 0;
+    m_errorText.clear();
+    m_state = Idle;
+    if (hadModel) {
+        emit modelChanged();
     }
     emit changed();
 }

@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QImage>
 #include <QLineF>
 #include <QMouseEvent>
+#include <QSaveFile>
 #include <QTouchEvent>
 #include <QWheelEvent>
 
@@ -17,12 +19,53 @@ constexpr float kWheelStep = 120.0f; // 普通滚轮一格的 angleDelta
 constexpr qreal kMinPinchDistance = 1.0;
 constexpr float kDragPixelsPerDoubling = 150.0f; // Shift + 中键拖动这么远，放大或缩小一倍
 constexpr qreal kPanStepRatio = 0.1; // 键盘平移一步占视图短边的比例
+constexpr QSize kMaxThumbnailSize(640, 400);
+constexpr double kThumbnailMarginRatio = 0.04; // 模型四周留的边，占它长边的比例
+
+// 不透明像素的包围盒，全透明时为空。图片格式要是 ARGB32_Premultiplied
+QRect OpaqueBounds(const QImage& image)
+{
+    int left = image.width();
+    int right = -1;
+    int top = image.height();
+    int bottom = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(line[x]) != 0) {
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = y;
+            }
+        }
+    }
+    return right < 0 ? QRect() : QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
+bool WriteThumbnail(const QImage& grabbed, const QString& pngFile)
+{
+    const QImage image = grabbed.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const QRect bounds = OpaqueBounds(image);
+    if (bounds.isEmpty()) {
+        return false;
+    }
+    const int margin = int(std::ceil(std::max(bounds.width(), bounds.height()) * kThumbnailMarginRatio));
+    QImage thumbnail = image.copy(bounds.adjusted(-margin, -margin, margin, margin)); // 超出的部分是透明的
+    if (thumbnail.width() > kMaxThumbnailSize.width() || thumbnail.height() > kMaxThumbnailSize.height()) {
+        thumbnail = thumbnail.scaled(kMaxThumbnailSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    thumbnail.setDevicePixelRatio(1.0);
+    QSaveFile file(pngFile);
+    return file.open(QIODevice::WriteOnly) && thumbnail.save(&file, "PNG") && file.commit();
+}
 
 } // namespace
 
 ModelViewportItem::ModelViewportItem(QQuickItem* parent) : QQuickRhiItem(parent)
 {
     setSampleCount(4);
+    setAlphaBlending(true); // 背景透明，见 ModelRenderer
     // 左键和右键留给以后的选择和菜单
     setAcceptedMouseButtons(Qt::MiddleButton);
     setAcceptTouchEvents(true);
@@ -83,6 +126,31 @@ void ModelViewportItem::zoomViewByStep(int steps)
 {
     m_camera.zoomAt(m_camera.viewportCenter(), std::pow(kZoomPerStep, float(steps)));
     update();
+}
+
+void ModelViewportItem::saveThumbnail(const QString& pngFile)
+{
+    if (!m_model) {
+        return;
+    }
+    const QSharedPointer<QQuickItemGrabResult> grab = grabToImage();
+    if (!grab) {
+        return; // 没有窗口，或者大小是 0
+    }
+    m_pendingGrabs.append(grab);
+    // 排队处理，这样在处理函数里销毁 grab 时它已经不在发信号
+    connect(
+        grab.get(), &QQuickItemGrabResult::ready, this,
+        [this, pngFile, result = grab.get(), grabbedModel = std::weak_ptr<const LoadedModel>(m_model)] {
+            const QImage image = result->image();
+            m_pendingGrabs.removeIf([result](const auto& pending) { return pending.get() == result; });
+            // 窗口最小化时可能很久才抓到，那时的画面可能已经是别的模型
+            const std::shared_ptr<const LoadedModel> model = grabbedModel.lock();
+            if (model && model == m_model && WriteThumbnail(image, pngFile)) {
+                emit thumbnailSaved(pngFile);
+            }
+        },
+        Qt::QueuedConnection);
 }
 
 void ModelViewportItem::showDocumentModel()

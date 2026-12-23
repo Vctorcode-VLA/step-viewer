@@ -6,7 +6,7 @@
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <!-- 不声明任何权限：应用不联网，文件通过系统选择器导入。
          去掉 Qt 模板里的权限占位行后，Qt 各模块要求的权限也不会加进来。
-         allowBackup 关闭系统备份：模型文件只留在本机 -->
+         allowBackup 关闭系统备份，dataExtractionRules 让换机迁移也不带走应用数据：模型文件只留在本机 -->
     <!-- %%INSERT_FEATURES -->
     <supports-screens
         android:anyDensity="true"
@@ -17,6 +17,7 @@
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:hardwareAccelerated="true"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="STEP 查看器"
         android:icon="-- %%INSERT_APP_ICON%% --"
         android:enableOnBackInvokedCallback="true">

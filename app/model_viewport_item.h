@@ -1,12 +1,16 @@
 // 三维视图：持有相机，处理鼠标、滚轮和触摸，提供键盘操作要用的方法。
 // 电脑端的操作方式与 SolidWorks 的默认设置一致。绘制由 ModelRenderer 在渲染线程里完成。
+// 背景是透明的，由界面在它下面画。不要给它加可见的子项：存缩略图时会一起抓进去。
 #pragma once
 
 #include <array>
 #include <memory>
 
+#include <QList>
 #include <QPointer>
+#include <QQuickItemGrabResult>
 #include <QQuickRhiItem>
+#include <QSharedPointer>
 #include <QString>
 
 #include "app/step_document.h"
@@ -45,6 +49,10 @@ public:
     Q_INVOKABLE void panViewByStep(int right, int up); // 模型在屏幕上移动的方向和步数
     Q_INVOKABLE void zoomViewByStep(int steps); // 正数放大，以视图中心为不动点
 
+    // 把当前画面裁到模型大小，缩小后存成透明背景的 PNG，存好后发 thumbnailSaved()。
+    // 要等下一帧才能抓到；期间模型换了、抓不到或存不下时什么也不存，也不发信号
+    Q_INVOKABLE void saveThumbnail(const QString& pngFile);
+
     // 以下供 ModelRenderer 在 synchronize() 里读取，那时界面线程是停住的
     const ViewportCamera& camera() const { return m_camera; }
     std::shared_ptr<const LoadedModel> model() const { return m_model; }
@@ -54,6 +62,9 @@ public:
 signals:
     void documentChanged();
     void renderErrorChanged();
+    // 新模型第一次画出来。图形设备重建后同一个模型会再发一次
+    void modelDisplayed();
+    void thumbnailSaved(const QString& pngFile);
 
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
@@ -73,6 +84,7 @@ private:
     std::array<double, 3> m_sceneOrigin = {};
     ViewportCamera m_camera;
     QString m_renderError;
+    QList<QSharedPointer<QQuickItemGrabResult>> m_pendingGrabs; // 还没抓完的，抓完之前不能销毁
 
     QPointF m_lastMousePosition;
     // 上一个触摸事件里参与操作的手指（最多两根）；手指增减时重新取基准，避免画面跳动

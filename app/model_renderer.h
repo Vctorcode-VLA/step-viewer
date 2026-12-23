@@ -39,6 +39,7 @@ private:
     bool createPipeline();
     void releaseModelBuffers();
     void reportError(const QString& error) const; // 空字符串表示恢复正常
+    void reportModelDisplayed() const;
 
     QRhi* m_rhi = nullptr;
     int m_sampleCount = 0;

@@ -1,0 +1,127 @@
+// “移动到”：选一个文件夹或“未归类”，也可以在里面新建文件夹
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Basic
+import StepViewer
+
+AppDialog {
+    id: dialog
+
+    required property FileLibrary library
+    required property FolderNameDialog nameDialog
+    property int fileId: 0
+    property int targetId: -1 // -1 = 还没选
+    property var folders: []
+    property var collapsed: ({})
+
+    // 去掉收起的文件夹下面的各级
+    readonly property var rows: {
+        const result = [{ folderId: 0, name: "未归类", depth: 0, hasChildren: false }]
+        let hiddenDepth = -1
+        for (let i = 0; i < folders.length; ++i) {
+            const folder = folders[i]
+            if (hiddenDepth >= 0 && folder.depth > hiddenDepth)
+                continue
+            hiddenDepth = collapsed[folder.folderId] ? folder.depth : -1
+            const hasChildren = i + 1 < folders.length && folders[i + 1].depth > folder.depth
+            result.push({ folderId: folder.folderId, name: folder.name, depth: folder.depth, hasChildren: hasChildren })
+        }
+        return result
+    }
+
+    function show(id) {
+        fileId = id
+        targetId = -1
+        collapsed = ({})
+        folders = library.allFolders()
+        title = `移动“${library.fileName(id)}”到`
+        open()
+    }
+
+    function toggle(id) {
+        const next = Object.assign({}, collapsed)
+        next[id] = !next[id]
+        collapsed = next
+    }
+
+    onAccepted: {
+        if (targetId < 0)
+            return
+        library.moveFile(fileId, targetId)
+        close()
+    }
+
+    Connections {
+        target: dialog.nameDialog
+        enabled: dialog.visible
+        function onCreated(folderId) {
+            dialog.collapsed = ({})
+            dialog.folders = dialog.library.allFolders()
+            dialog.targetId = folderId
+        }
+    }
+
+    Item {
+        width: parent.width
+        height: Theme.space12 + picker.height
+
+        Rectangle {
+            id: picker
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.min(list.contentHeight, Theme.pickerMaxHeight) + 2 * (Theme.space4 + Theme.lineWidth)
+            radius: Theme.radiusGroup
+            color: "transparent"
+            border.width: Theme.lineWidth
+            border.color: Theme.border
+
+            ListView {
+                id: list
+                anchors.fill: parent
+                anchors.margins: Theme.space4 + Theme.lineWidth
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                acceptedButtons: Qt.NoButton
+                model: dialog.rows
+                ScrollBar.vertical: ScrollThumb {}
+
+                delegate: SideItem {
+                    required property var modelData
+
+                    width: ListView.view.width
+                    name: modelData.name
+                    depth: modelData.depth
+                    hasChildren: modelData.hasChildren
+                    expanded: !dialog.collapsed[modelData.folderId]
+                    selected: dialog.targetId === modelData.folderId
+                    onClicked: {
+                        dialog.targetId = modelData.folderId
+                        dialog.contentItem.forceActiveFocus()
+                    }
+                    onDoubleClicked: dialog.accept()
+                    onToggled: dialog.toggle(modelData.folderId)
+                }
+            }
+        }
+    }
+
+    footerLeftData: ActionButton {
+        kind: "ghost"
+        iconName: "folder-plus"
+        text: "新建文件夹"
+        onClicked: dialog.nameDialog.createIn(Math.max(0, dialog.targetId))
+    }
+    footerData: [
+        ActionButton {
+            text: "取消"
+            onClicked: dialog.close()
+        },
+        ActionButton {
+            text: "移动"
+            kind: "primary"
+            enabled: dialog.targetId >= 0
+            onClicked: dialog.accept()
+        }
+    ]
+}

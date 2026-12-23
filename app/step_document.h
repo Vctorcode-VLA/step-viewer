@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "core/model_loader.h"
+#include "library/library_paths.h"
 
 class StepDocument : public QObject {
     Q_OBJECT
@@ -37,15 +38,17 @@ public:
     enum State { Idle, Loading, Ready, Error };
     Q_ENUM(State)
 
-    // useCache 为 false 时既不读也不写读入结果的缓存
-    explicit StepDocument(bool useCache, QObject* parent = nullptr);
+    // 读入结果的缓存放在 paths 指定的位置；useCache 为 false 时既不读也不写
+    StepDocument(const LibraryPaths& paths, bool useCache, QObject* parent = nullptr);
 
-    // 本机文件或安卓的 content:// 地址。正在加载时（包括正在取消时）忽略。
-    // 打不开时已经打开的模型保持不变，只设置 errorText。
-    Q_INVOKABLE void open(const QUrl& url);
+    // 只接受本机文件。displayName 非空时，显示的文件名和类型检查都用它：文件库里的文件在磁盘上以哈希命名。
+    // 正在加载时（包括正在取消时）忽略。打不开时已经打开的模型保持不变，只设置 errorText。
+    Q_INVOKABLE void open(const QUrl& url, const QString& displayName = {});
     // 请求停止读入。后台线程结束后才离开 Loading，回到有模型时的 Ready 或没有模型时的 Idle。
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearError();
+    // 关闭当前模型并清除错误，回到 Idle。正在加载时忽略
+    Q_INVOKABLE void close();
 
     State state() const { return m_state; }
     QString errorText() const { return m_errorText; }
@@ -67,7 +70,7 @@ public:
 signals:
     void changed();
     void progressChanged();
-    void modelChanged(); // 只在模型真正被替换时发出：视图收到后会重置视角
+    void modelChanged(); // 只在模型真正被替换或关闭时发出：视图收到后会重置视角
 
 private:
     struct LoadJob;
@@ -76,6 +79,7 @@ private:
     void showProgress(const QString& step, double progress);
     void finishLoading(LoadJob& job);
 
+    const LibraryPaths m_paths;
     const bool m_useCache;
     State m_state = Idle;
     QString m_errorText;

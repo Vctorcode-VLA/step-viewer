@@ -1,0 +1,314 @@
+// 文件库页：侧栏、工具栏、内容区，以及它们的菜单、对话框和快捷键
+import QtQuick
+import QtQuick.Dialogs
+import StepViewer
+
+Item {
+    id: page
+
+    required property FileLibrary library
+    property int selectedFileId: 0
+    property int renamingFileId: 0
+    readonly property bool dialogOpen: folderNameDialog.visible || moveDialog.visible || confirmDialog.visible
+                                       || settingsDialog.visible
+    readonly property bool popupOpen: dialogOpen || fileMenu.visible || folderMenu.visible || toolbar.menuOpen
+    // 对选中文件的键盘操作是否有效
+    readonly property bool canActOnSelection: visible && selectedFileId !== 0 && renamingFileId === 0
+                                              && !toolbar.searchEditing && !popupOpen
+    signal openRequested(int fileId)
+
+    function clearSelection() {
+        selectedFileId = 0
+        renamingFileId = 0
+    }
+
+    function startRename(fileId) {
+        selectedFileId = fileId
+        renamingFileId = fileId
+    }
+
+    function commitRename(fileId, baseName) {
+        if (renamingFileId !== fileId)
+            return
+        renamingFileId = 0
+        const oldName = library.fileName(fileId)
+        const dot = oldName.lastIndexOf(".")
+        if (baseName.trim() !== (dot < 0 ? oldName : oldName.slice(0, dot)))
+            library.renameFile(fileId, baseName)
+        forceActiveFocus()
+    }
+
+    function askDeleteFile(fileId) {
+        confirmDialog.ask(`删除“${library.fileName(fileId)}”？`,
+                          "文件库里的这份文件和它的缓存会一并删除，不能恢复。导入时的原文件不受影响。",
+                          "删除", true, () => {
+            library.deleteFile(fileId)
+            selectedFileId = 0
+        })
+    }
+
+    function askDeleteFolder(folderId, name) {
+        const folders = library.allFolders()
+        const start = folders.findIndex(folder => folder.folderId === folderId)
+        if (start < 0)
+            return
+        let files = folders[start].fileCount
+        let end = start + 1
+        while (end < folders.length && folders[end].depth > folders[start].depth)
+            files += folders[end++].fileCount
+        const subfolders = end > start + 1 ? "它的子文件夹会一并删除。" : ""
+        const contents = files > 0 ? `其中的 ${files} 个文件不会被删除，可在“全部文件”里找到。` : "其中没有文件。"
+        confirmDialog.ask(`删除文件夹“${name}”？`, subfolders + contents, "删除", true,
+                          () => library.deleteFolder(folderId))
+    }
+
+    function showFolderMenu(folderId, name) {
+        folderMenu.folderId = folderId
+        folderMenu.folderName = name
+        folderMenu.popup()
+    }
+
+    function showFileMenu(fileId, anchor) {
+        fileMenu.fileId = fileId
+        if (anchor)
+            fileMenu.popup(anchor, anchor.width - fileMenu.width, anchor.height + Theme.space4)
+        else
+            fileMenu.popup()
+    }
+
+    Connections {
+        target: page.library
+        function onCurrentFolderChanged() {
+            page.clearSelection()
+            content.contentY = 0
+        }
+        function onSearchTextChanged() {
+            page.clearSelection()
+            content.contentY = 0
+        }
+    }
+
+    SideBar {
+        id: sideBar
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: Theme.sideWidth
+        library: page.library
+        onNewFolderRequested: folderNameDialog.createIn(page.library.currentFolderId)
+        onFolderMenuRequested: (folderId, name) => page.showFolderMenu(folderId, name)
+        onSettingsRequested: settingsDialog.show()
+    }
+
+    // 右边和下边的边框画到窗口外面
+    Rectangle {
+        anchors {
+            left: sideBar.right
+            top: parent.top
+            right: parent.right
+            rightMargin: -Theme.lineWidth
+            bottom: parent.bottom
+            bottomMargin: -Theme.lineWidth
+        }
+        topLeftRadius: Theme.radiusCard
+        color: Theme.surface
+        border.width: Theme.lineWidth
+        border.color: Theme.border
+    }
+
+    Item {
+        id: main
+        anchors {
+            left: sideBar.right
+            leftMargin: Theme.lineWidth
+            top: parent.top
+            topMargin: Theme.lineWidth
+            right: parent.right
+            bottom: parent.bottom
+        }
+
+        LibraryToolbar {
+            id: toolbar
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            library: page.library
+            onImportRequested: importDialog.open()
+        }
+
+        LibraryContent {
+            id: content
+            anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+            library: page.library
+            selectedFileId: page.selectedFileId
+            renamingFileId: page.renamingFileId
+            onPicked: fileId => {
+                page.selectedFileId = fileId
+                page.forceActiveFocus()
+            }
+            onOpened: fileId => page.openRequested(fileId)
+            onFileMenuRequested: (fileId, anchor) => page.showFileMenu(fileId, anchor)
+            onFolderMenuRequested: (folderId, name) => page.showFolderMenu(folderId, name)
+            onRenameCommitted: (fileId, baseName) => page.commitRename(fileId, baseName)
+            onRenameCancelled: {
+                page.renamingFileId = 0
+                page.forceActiveFocus()
+            }
+            onBackgroundClicked: {
+                page.forceActiveFocus() // 正在改名时由此确认
+                page.selectedFileId = 0
+            }
+            onImportRequested: importDialog.open()
+            onIsGridChanged: page.renamingFileId = 0
+        }
+
+        Column {
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.space16 }
+            width: Math.min(parent.width - 2 * Theme.space16, Theme.bannerMaxWidth)
+            spacing: Theme.space8
+
+            MessageBanner {
+                width: parent.width
+                isError: false
+                message: page.library.noticeText
+                onDismissed: page.library.clearNotice()
+                onMessageChanged: noticeTimer.restart()
+            }
+            MessageBanner {
+                width: parent.width
+                message: page.library.errorText
+                onDismissed: page.library.clearError()
+            }
+        }
+
+        Timer {
+            id: noticeTimer
+            interval: Theme.noticeDuration
+            onTriggered: page.library.clearNotice()
+        }
+
+        DropHint {
+            anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+            anchors.margins: Theme.space16
+            visible: dropArea.containsDrag
+            targetName: page.library.currentFolderId === 0
+                        ? "文件库" : `“${page.library.currentPath[page.library.currentPath.length - 1]?.name ?? ""}”`
+        }
+    }
+
+    DropArea {
+        id: dropArea
+        anchors.fill: parent
+        enabled: !page.dialogOpen
+        onEntered: drag => drag.accepted = drag.hasUrls
+        onDropped: drop => {
+            if (drop.hasUrls) {
+                page.library.importFiles(drop.urls)
+                drop.accept(Qt.CopyAction) // 不能让来源把原文件当作移走了
+            }
+        }
+    }
+
+    FileDialog {
+        id: importDialog
+        title: "导入 STEP 文件"
+        fileMode: FileDialog.OpenFiles
+        // STEP 没有标准的 MIME 类型，安卓上按扩展名过滤会让文件选不中，改为选完后检查
+        nameFilters: Qt.platform.os === "android" ? [] : ["STEP 文件 (*.step *.stp)"]
+        onAccepted: page.library.importFiles(selectedFiles)
+    }
+
+    // 菜单关闭时会把焦点还给原来的控件，改名和打开对话框要等它关完
+    PopupMenu {
+        id: fileMenu
+
+        property int fileId: 0
+
+        MenuEntry {
+            text: "打开"
+            iconName: "cube"
+            keyHint: "Enter"
+            onTriggered: page.openRequested(fileMenu.fileId)
+        }
+        MenuEntry {
+            text: "重命名"
+            iconName: "pencil"
+            keyHint: "F2"
+            onTriggered: Qt.callLater(page.startRename, fileMenu.fileId)
+        }
+        MenuEntry {
+            text: "移动到…"
+            iconName: "move"
+            onTriggered: Qt.callLater(moveDialog.show, fileMenu.fileId)
+        }
+        MenuRule {}
+        MenuEntry {
+            text: "删除"
+            iconName: "trash"
+            keyHint: "Del"
+            danger: true
+            onTriggered: Qt.callLater(page.askDeleteFile, fileMenu.fileId)
+        }
+    }
+
+    PopupMenu {
+        id: folderMenu
+
+        property int folderId: 0
+        property string folderName
+
+        MenuEntry {
+            text: "重命名"
+            iconName: "pencil"
+            onTriggered: Qt.callLater(folderNameDialog.rename, folderMenu.folderId, folderMenu.folderName)
+        }
+        MenuEntry {
+            text: "删除"
+            iconName: "trash"
+            danger: true
+            onTriggered: Qt.callLater(page.askDeleteFolder, folderMenu.folderId, folderMenu.folderName)
+        }
+    }
+
+    ConfirmDialog { id: confirmDialog }
+    MoveDialog {
+        id: moveDialog
+        library: page.library
+        nameDialog: folderNameDialog
+    }
+    // 要能叠在“移动到”上面，声明在它后面
+    FolderNameDialog {
+        id: folderNameDialog
+        library: page.library
+    }
+    SettingsDialog {
+        id: settingsDialog
+        library: page.library
+    }
+
+    // 改名或移动后文件可能不再属于当前的文件夹或搜索结果，留着选中会让快捷键作用到看不见的文件
+    Connections {
+        target: page.library.files
+        function onRowsRemoved() {
+            if (page.selectedFileId !== 0 && !page.library.isListed(page.selectedFileId))
+                page.clearSelection()
+        }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: page.visible && !page.popupOpen
+        onActivated: toolbar.focusSearch()
+    }
+    Shortcut {
+        sequence: "F2"
+        enabled: page.canActOnSelection
+        onActivated: page.startRename(page.selectedFileId)
+    }
+    Shortcut {
+        sequence: "Del"
+        enabled: page.canActOnSelection
+        onActivated: page.askDeleteFile(page.selectedFileId)
+    }
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: page.canActOnSelection
+        onActivated: page.openRequested(page.selectedFileId)
+    }
+}

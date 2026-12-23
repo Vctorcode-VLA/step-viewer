@@ -27,3 +27,15 @@ target_link_libraries(check_model_cache PRIVATE step_core tools_common)
 
 add_test(NAME model_cache_round_trip
     COMMAND check_model_cache ${CMAKE_CURRENT_BINARY_DIR}/model_cache)
+
+# 文件库。依赖 Qt 的动态库，所以不链接带 -static 的 tools_common
+add_executable(check_file_library check_file_library.cpp)
+target_link_libraries(check_file_library PRIVATE step_library)
+
+add_test(NAME file_library
+    COMMAND check_file_library ${small_assembly} ${CMAKE_CURRENT_BINARY_DIR}/file_library)
+# 不带预设直接运行 ctest 时，PATH 上可能没有 Qt，或先找到别的 gcc 的运行库
+get_filename_component(qt_bin_dir "${Qt6_DIR}/../../../bin" ABSOLUTE)
+get_filename_component(compiler_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+set_tests_properties(file_library PROPERTIES ENVIRONMENT_MODIFICATION
+    "PATH=path_list_prepend:${qt_bin_dir};PATH=path_list_prepend:${compiler_bin_dir}")

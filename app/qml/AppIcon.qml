@@ -1,0 +1,59 @@
+// 线性图标：24 格、圆头圆角，路径取自效果图（圆、矩形、椭圆换成等价的路径）
+import QtQuick
+import QtQuick.Shapes
+import StepViewer
+
+Item {
+    id: root
+
+    property string name
+    property color color: Theme.text2
+    property int size: Theme.iconSize
+
+    readonly property var paths: ({
+        "folder": "M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+        "folder-plus": "M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v5M9.5 13.5h5",
+        "move": "M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 13.5h6M13 11.5l2 2-2 2",
+        "chev-right": "M9 6l6 6-6 6",
+        "chev-down": "M6 9l6 6 6-6",
+        "plus": "M12 5v14M5 12h14",
+        "search": "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0z M16 16l4.5 4.5",
+        "grid": "M5.5 4h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-3.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5z M15 4h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-3.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5z M5.5 13.5h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-3.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5z M15 13.5h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-3.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5z",
+        "list": "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+        "sort": "M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3",
+        "import": "M12 4v11M12 15l-4-4M12 15l4-4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+        "more": "M6 12h.01M12 12h.01M18 12h.01",
+        "settings": "M4 7h8M18 7h2M4 17h2M12 17h8 M12.5 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z M6.5 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0z",
+        "back": "M19 12H5M5 12l6-6M5 12l6 6",
+        "fit": "M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3 M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z",
+        "cube": "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12L4 7.5M12 12v9",
+        "trash": "M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6",
+        "pencil": "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+        "close": "M6 6l12 12M18 6L6 18",
+        "warn": "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
+        "check": "M5 12.5l4.5 4.5L19 7",
+        "storage": "M5 6a7 3 0 1 0 14 0a7 3 0 1 0 -14 0z M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"
+    })
+
+    implicitWidth: size
+    implicitHeight: size
+
+    Shape {
+        // 按 24 格绘制后整体缩放，线宽随之缩放
+        width: 24
+        height: 24
+        anchors.centerIn: parent
+        scale: root.size / 24
+        preferredRendererType: Shape.CurveRenderer
+
+        ShapePath {
+            strokeColor: root.color
+            strokeWidth: root.name === "more" ? Theme.iconDotStroke : Theme.iconStroke
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+
+            PathSvg { path: root.paths[root.name] ?? "" }
+        }
+    }
+}

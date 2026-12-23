@@ -1,0 +1,74 @@
+// 应用设置，保存在 settings.ini 里，改动立即写入。由 main.cpp 创建唯一的实例，QML 里是单例 AppSettings。
+#pragma once
+
+#include <QColor>
+#include <QObject>
+#include <QSettings>
+#include <QString>
+#include <QWindow>
+#include <QtQml/qqmlregistration.h>
+
+class QJSEngine;
+class QQmlEngine;
+
+class AppSettings : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    // 不在列出的取值之内的赋值会被忽略
+    Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY themeChanged) // system、light、dark
+    // blue、teal、amber、violet、rose、graphite
+    Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY accentChanged)
+    Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged) // grid、list
+    Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged) // name、time、size
+    Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY sortChanged)
+    // 本次运行实际使用的数据目录
+    Q_PROPERTY(QString dataDirectory READ dataDirectory CONSTANT)
+    // 重启后使用的数据目录。可以赋路径或 file: 地址；空字符串表示默认位置，重启时再确定
+    Q_PROPERTY(QString nextDataDirectory READ nextDataDirectory WRITE setNextDataDirectory NOTIFY
+                   nextDataDirectoryChanged)
+
+public:
+    // dataDirOption 是命令行 --data-dir 的值：非空时数据和设置都放在那里，忽略设置里保存的数据目录。
+    // 这个参数不能有默认值：类可以默认构造时，QML 会自己建一个实例，不调用 create()。
+    explicit AppSettings(const QString& dataDirOption, QObject* parent = nullptr);
+    ~AppSettings() override;
+
+    static AppSettings* create(QQmlEngine* engine, QJSEngine* scriptEngine);
+
+    QString theme() const { return m_theme; }
+    void setTheme(const QString& theme);
+    QString accent() const { return m_accent; }
+    void setAccent(const QString& accent);
+    QString viewMode() const { return m_viewMode; }
+    void setViewMode(const QString& viewMode);
+    QString sortKey() const { return m_sortKey; }
+    void setSortKey(const QString& sortKey);
+    bool sortDescending() const { return m_sortDescending; }
+    void setSortDescending(bool descending);
+    QString dataDirectory() const { return m_dataDirectory; }
+    QString nextDataDirectory() const { return m_nextDataDirectory; }
+    void setNextDataDirectory(const QString& directory);
+
+    Q_INVOKABLE void setWindowCaptionColor(QWindow* window, const QColor& color);
+
+signals:
+    void themeChanged();
+    void accentChanged();
+    void viewModeChanged();
+    void sortChanged();
+    void nextDataDirectoryChanged();
+
+private:
+    void applyTheme() const;
+    void save(const QString& key, const QVariant& value);
+
+    QSettings m_settings;
+    QString m_theme;
+    QString m_accent;
+    QString m_viewMode;
+    QString m_sortKey;
+    bool m_sortDescending = false;
+    QString m_dataDirectory;
+    QString m_nextDataDirectory;
+};

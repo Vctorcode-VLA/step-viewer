@@ -22,7 +22,7 @@ struct InstanceUniforms {
 };
 static_assert(sizeof(CameraUniforms) == 128 && sizeof(InstanceUniforms) == 80);
 
-const QColor kBackground(222, 225, 229);
+const QColor kTransparent(0, 0, 0, 0); // 背景由界面画在视图下面
 
 // 第一版不读 STEP 里的颜色，按零件序号循环取色
 constexpr float kPartColors[][3] = {
@@ -97,6 +97,7 @@ void ModelRenderer::synchronize(QQuickRhiItem* item)
 void ModelRenderer::render(QRhiCommandBuffer* cb)
 {
     QRhiResourceUpdateBatch* updates = m_rhi->nextResourceUpdateBatch();
+    const bool isNewModel = m_modelNeedsUpload;
     if (m_modelNeedsUpload) {
         m_modelNeedsUpload = false;
         releaseModelBuffers();
@@ -124,7 +125,7 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
         updates->updateDynamicBuffer(m_cameraBuffer.get(), 0, sizeof(uniforms), &uniforms);
     }
 
-    cb->beginPass(renderTarget(), kBackground, {1.0f, 0}, updates);
+    cb->beginPass(renderTarget(), kTransparent, {1.0f, 0}, updates);
     if (!m_parts.empty()) {
         const QSize size = renderTarget()->pixelSize();
         cb->setGraphicsPipeline(m_pipeline.get());
@@ -143,6 +144,9 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
         }
     }
     cb->endPass();
+    if (isNewModel && !m_parts.empty()) {
+        reportModelDisplayed();
+    }
 }
 
 std::unique_ptr<QRhiBuffer> ModelRenderer::createBuffer(QRhiBuffer::Type type,
@@ -279,6 +283,20 @@ void ModelRenderer::reportError(const QString& error) const
         [viewport = m_viewport, error] {
             if (viewport) {
                 viewport->setRenderError(error);
+            }
+        },
+        Qt::QueuedConnection);
+}
+
+void ModelRenderer::reportModelDisplayed() const
+{
+    // 投递方式同 reportError。轮到处理时视图可能已经换了模型，那就不算数
+    QMetaObject::invokeMethod(
+        QCoreApplication::instance(),
+        [viewport = m_viewport, displayed = std::weak_ptr<const LoadedModel>(m_model)] {
+            const std::shared_ptr<const LoadedModel> model = displayed.lock();
+            if (viewport && model && viewport->model() == model) {
+                emit viewport->modelDisplayed();
             }
         },
         Qt::QueuedConnection);
