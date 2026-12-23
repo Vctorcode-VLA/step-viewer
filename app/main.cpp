@@ -54,6 +54,9 @@ int main(int argc, char* argv[])
         QStringLiteral("screenshot"), QStringLiteral("自检：显示后把窗口存成图片并退出"),
         QStringLiteral("png"));
     parser.addOption(screenshotOption);
+    const QCommandLineOption noCacheOption(
+        QStringLiteral("no-cache"), QStringLiteral("每次都重新解析，既不读也不写缓存，供自检和计时用"));
+    parser.addOption(noCacheOption);
     parser.process(app);
     const QStringList files = parser.positionalArguments();
     const QString screenshot = parser.value(screenshotOption);
@@ -62,7 +65,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    StepDocument document;
+    StepDocument document(!parser.isSet(noCacheOption));
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{QStringLiteral("document"), QVariant::fromValue(&document)}});
     engine.loadFromModule("StepViewer", "Main");
@@ -90,7 +93,7 @@ int main(int argc, char* argv[])
 
     const int exitCode = app.exec();
     if (document.state() == StepDocument::Loading) {
-        // OpenCASCADE 的读入中途停不下来，等它结束可能要几分钟；直接结束进程，不析构仍在使用的对象
+        // 取消读入后也可能要等几秒才停下；直接结束进程，不析构仍在使用的对象
         std::_Exit(exitCode);
     }
     return exitCode;

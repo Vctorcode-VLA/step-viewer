@@ -1,0 +1,154 @@
+// 检查缓存文件的读写：写入再读回逐字段相同，截短和损坏的文件读出来是空。
+// 参数是放临时文件的目录。不依赖 OpenCASCADE。
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "common/utf8_args.h"
+#include "core/model_cache.h"
+
+namespace {
+
+// 两个零件（其中一个有多个面，含没有网格的面）和一个失败零件
+LoadedModel MakeModel()
+{
+    ModelPart plate;
+    plate.name = u8"底板";
+    plate.mesh.positions = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 2, 0, 0, 2, 1, 0};
+    plate.mesh.normals = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0};
+    plate.mesh.indices = {0, 1, 2, 0, 2, 3, 1, 4, 5};
+    plate.mesh.faces = {{0, 2}, {2, 0}, {2, 1}};
+    plate.bbox = {0, 0, 0, 2, 1, 0};
+    plate.instances = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7}};
+
+    ModelPart pin;
+    pin.name = u8"销钉";
+    pin.mesh.positions = {0, 0, 0, 0.5f, 0, 0, 0, 0.5f, 0};
+    pin.mesh.normals = {0, 0, -1, 0, 0, -1, 0, 0, -1};
+    pin.mesh.indices = {0, 2, 1};
+    pin.mesh.faces = {{0, 1}};
+    pin.bbox = {0, 0, 0, 0.5, 0.5, 0};
+    pin.instances = {{1, 0, 0, -3, 0, 1, 0, 0.25, 0, 0, 1, 1e-3}};
+
+    LoadedModel model;
+    model.parts = {plate, pin};
+    model.bbox = {-3, 0, 0, 5, 8, 7};
+    model.facesWithoutMesh = 3;
+    model.failedParts = {u8"坏零件"};
+    return model;
+}
+
+bool SameFaces(const std::vector<MeshFaceRange>& a, const std::vector<MeshFaceRange>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) {
+        return x.firstTriangle == y.firstTriangle && x.triangleCount == y.triangleCount;
+    });
+}
+
+bool SameModel(const LoadedModel& a, const LoadedModel& b)
+{
+    const auto samePart = [](const ModelPart& p, const ModelPart& q) {
+        return p.name == q.name && p.mesh.positions == q.mesh.positions
+               && p.mesh.normals == q.mesh.normals && p.mesh.indices == q.mesh.indices
+               && SameFaces(p.mesh.faces, q.mesh.faces) && p.bbox == q.bbox
+               && p.instances == q.instances;
+    };
+    return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(), samePart)
+           && a.bbox == b.bbox && a.facesWithoutMesh == b.facesWithoutMesh
+           && a.failedParts == b.failedParts;
+}
+
+std::vector<char> ReadBytes(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+// 把 bytes 写到 path 后读缓存，应返回空
+bool IsRejected(const std::filesystem::path& path, const std::vector<char>& bytes, const char* title)
+{
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    file.close();
+    if (!file) {
+        std::printf("错误：写不了测试文件（%s）\n", title);
+        return false;
+    }
+    if (ReadModelCache(path)) {
+        std::printf("错误：%s的缓存被读出来了\n", title);
+        return false;
+    }
+    return true;
+}
+
+bool Check(const std::filesystem::path& directory)
+{
+    // 目录名用中文，且事先不存在时由写入方建立
+    const std::filesystem::path cacheFile =
+        directory / std::filesystem::u8path(u8"缓存") / "model.stepcache";
+    const LoadedModel model = MakeModel();
+    WriteModelCache(model, cacheFile);
+    const std::optional<LoadedModel> loaded = ReadModelCache(cacheFile);
+    if (!loaded || !SameModel(model, *loaded)) {
+        std::puts("错误：读回的模型与写入的不同");
+        return false;
+    }
+
+    const std::vector<char> original = ReadBytes(cacheFile);
+    const std::filesystem::path damagedFile = cacheFile.parent_path() / "damaged.stepcache";
+
+    std::vector<char> bytes(original.begin(), original.end() - 5);
+    if (!IsRejected(damagedFile, bytes, "截短")) {
+        return false;
+    }
+
+    // 按内容找到第一个零件的序号数组，把首个序号改成刚好超界的顶点数
+    const std::vector<std::uint32_t>& indices = model.parts[0].mesh.indices;
+    const char* pattern = reinterpret_cast<const char*>(indices.data());
+    bytes = original;
+    const auto found = std::search(
+        bytes.begin(), bytes.end(), pattern, pattern + indices.size() * sizeof(std::uint32_t));
+    if (found == bytes.end()) {
+        std::puts("错误：缓存文件里找不到顶点序号");
+        return false;
+    }
+    const std::uint32_t outOfRange =
+        static_cast<std::uint32_t>(model.parts[0].mesh.positions.size() / 3);
+    std::memcpy(&*found, &outOfRange, sizeof(outOfRange));
+    if (!IsRejected(damagedFile, bytes, "顶点序号超界")) {
+        return false;
+    }
+
+    // 偏移 80 是长度表里第一个零件的顶点数，布局见 model_cache.cpp 开头
+    bytes = original;
+    const std::uint32_t huge = 0xFFFFFFFF;
+    std::memcpy(bytes.data() + 80, &huge, sizeof(huge));
+    return IsRejected(damagedFile, bytes, "顶点数巨大");
+}
+
+} // namespace
+
+int main()
+{
+    const std::vector<std::string> args = Utf8CommandLineArgs();
+    if (args.size() != 2) {
+        std::fputs("用法：check_model_cache <临时目录>\n", stderr);
+        return 2;
+    }
+    try {
+        const bool isPassed = Check(std::filesystem::u8path(args[1]));
+        std::puts(isPassed ? "通过" : "未通过");
+        return isPassed ? 0 : 1;
+    } catch (const std::exception& failure) {
+        std::fprintf(stderr, "错误：%s\n", failure.what());
+        return 1;
+    }
+}

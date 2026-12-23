@@ -1,0 +1,23 @@
+// 读入结果的缓存文件：再次打开同一个文件时不必重新解析。不依赖 OpenCASCADE。
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+
+#include "core/model_loader.h"
+
+// 缓存格式号。文件布局改变、划网格的参数或算法改变会使结果不同时，或升级 OpenCASCADE 时，
+// 要提高它，否则用户看到的仍是旧缓存里的结果。
+constexpr std::uint32_t kModelCacheFormat = 1;
+
+// 把读入结果写成一个缓存文件，目录不存在时建好。先写到同目录的临时文件，写完再改名，
+// 所以不会留下半个文件。写不了时抛出 std::runtime_error；
+// model 各数组的长度不自洽（例如法向比位置短）时抛出 std::logic_error。
+void WriteModelCache(const LoadedModel& model, const std::filesystem::path& cacheFile);
+
+// 读缓存。文件不存在、格式号不符、内容不完整或自相矛盾时返回空，不抛出异常（内存不足除外）。
+std::optional<LoadedModel> ReadModelCache(const std::filesystem::path& cacheFile);
+
+// 删除目录里残留的临时文件（写到一半时进程被结束会留下）。目录不存在或删不掉都忽略。
+void RemoveStaleCacheTempFiles(const std::filesystem::path& cacheDirectory);

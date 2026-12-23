@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 
@@ -14,6 +15,7 @@ struct MeshLevel {
 };
 
 // 由粗到细，暂定参数
+// 改这些参数会使划出的网格不同，要同时提高 core/model_cache.h 的 kModelCacheFormat
 constexpr int kMeshLevelCount = 3;
 constexpr MeshLevel kMeshLevels[kMeshLevelCount] = {
     {"coarse", 0.01, 0.8},
@@ -43,14 +45,17 @@ struct PartMetrics {
 };
 
 // 零件自身坐标系下的包围盒：xmin ymin zmin xmax ymax zmax。得不到有限的包围盒时抛出 std::runtime_error。
-std::array<double, 6> PartBounds(const TopoDS_Shape& partShape);
+// cancelRequested 非空且变为 true 时抛出 LoadCancelled，MeshPart 也一样。
+std::array<double, 6> PartBounds(const TopoDS_Shape& partShape,
+                                 const std::atomic<bool>* cancelRequested = nullptr);
 
 // 按一级参数划网格，结果留在 partShape 上；已有的网格由调用者事先清掉。bbox 是 PartBounds 的结果。
 // 个别面划不出时会单独补划；仍划不出也不抛出异常，这些面上没有三角剖分。
 // 返回没有网格的面数，不含小到看不见的面。
 std::uint32_t MeshPart(const TopoDS_Shape& partShape,
                        const std::array<double, 6>& bbox,
-                       const MeshLevel& level);
+                       const MeshLevel& level,
+                       const std::atomic<bool>* cancelRequested = nullptr);
 
 // partShape 至少要有一个面，指标都在它自身的坐标系下计算。
 // 网格写到 <cachePrefix>.<级别>.mesh；返回后 partShape 上不残留网格。

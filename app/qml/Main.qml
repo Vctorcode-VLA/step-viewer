@@ -9,12 +9,11 @@ ApplicationWindow {
 
     required property StepDocument document
     readonly property bool isLoading: document.state === StepDocument.Loading
-    readonly property bool isReady: document.state === StepDocument.Ready
     readonly property int touchTargetSize: 48
 
     function summary() {
-        if (!isReady)
-            return document.fileName
+        if (!document.hasModel)
+            return ""
         let text = `${document.fileName}　零件 ${document.partCount}，实例 ${document.instanceCount}，三角形 ${document.triangleCount}`
         if (document.facesWithoutMesh > 0)
             text += `；${document.facesWithoutMesh} 个面没有划出网格，显示会有缺口`
@@ -67,7 +66,7 @@ ApplicationWindow {
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.keys
-            enabled: window.isReady
+            enabled: window.document.hasModel
             onActivated: modelData.run()
         }
     }
@@ -101,7 +100,7 @@ ApplicationWindow {
                 }
                 Button {
                     text: "适合窗口"
-                    enabled: window.isReady
+                    enabled: window.document.hasModel
                     Layout.minimumHeight: window.touchTargetSize
                     Layout.minimumWidth: 96
                     onClicked: viewport.fitToView()
@@ -142,19 +141,52 @@ ApplicationWindow {
                 color: "#50555c"
                 font.pixelSize: 16
             }
-            Column {
-                anchors.centerIn: parent
+            // 可能叠在旧模型上，所以要有底色
+            Rectangle {
+                anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; margins: 12 }
+                width: Math.min(parent.width - 24, 480)
+                height: loadingRow.implicitHeight + 24
                 visible: window.isLoading
-                spacing: 12
+                radius: 6
+                color: "#ffffff"
+                border.color: "#b4bac2"
 
-                BusyIndicator {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    running: window.isLoading
-                }
-                Text {
-                    text: "正在解析…"
-                    color: "#30343a"
-                    font.pixelSize: 16
+                RowLayout {
+                    id: loadingRow
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 12 }
+                    spacing: 12
+
+                    ColumnLayout {
+                        spacing: 6
+
+                        Text {
+                            text: window.document.loadingFileName
+                            textFormat: Text.PlainText
+                            elide: Text.ElideMiddle
+                            color: "#30343a"
+                            font.pixelSize: 15
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: `${window.document.loadingStep}…`
+                            color: "#50555c"
+                            font.pixelSize: 15
+                            Layout.fillWidth: true
+                        }
+                        ProgressBar {
+                            // 隐藏时不播放不确定状态的动画
+                            indeterminate: window.isLoading && window.document.loadingProgress < 0
+                            value: Math.max(0, window.document.loadingProgress)
+                            Layout.fillWidth: true
+                        }
+                    }
+                    Button {
+                        text: "取消"
+                        enabled: !window.document.cancelling
+                        Layout.minimumHeight: window.touchTargetSize
+                        Layout.minimumWidth: 72
+                        onClicked: window.document.cancel()
+                    }
                 }
             }
 

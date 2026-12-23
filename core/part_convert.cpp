@@ -30,6 +30,7 @@
 #include <TopoDS_Face.hxx>
 
 #include "core/face_area.h"
+#include "core/load_cancel.h"
 #include "core/mesh_file.h"
 
 namespace {
@@ -42,6 +43,7 @@ constexpr double kIntegrationTolerance = 1.0e-7;
 constexpr double kNegligibleFaceSizeRatio = 2.0e-5;
 
 // 补划一个面时，线性偏差依次除以这些数，直到网格面积与精确面积相符
+// 改这些参数会使划出的网格不同，要同时提高 core/model_cache.h 的 kModelCacheFormat
 constexpr double kRemeshDeflectionDivisors[] = {1.0, 5.0, 25.0, 125.0};
 constexpr double kRemeshAreaTolerance = 0.1; // 相对精确面积
 
@@ -119,7 +121,8 @@ double MeshArea(const Poly_Triangulation& triangulation)
 // 给一个没有网格的面单独补划，结果贴到 face 上。返回 false 表示仍然没有网格，并且面积不可忽略。
 bool RemeshFace(const TopoDS_Face& face,
                 const IMeshTools_Parameters& partParameters,
-                double negligibleArea)
+                double negligibleArea,
+                const std::atomic<bool>* cancelRequested)
 {
     if (!BRep_Tool::IsGeometric(face)) {
         return false; // 没有曲面，既求不出面积也划不了网格
@@ -143,7 +146,9 @@ bool RemeshFace(const TopoDS_Face& face,
             mesher.ChangeParameters() = partParameters;
             mesher.ChangeParameters().Deflection /= divisor;
             const occ::handle<RemeshContext> context = new RemeshContext;
-            mesher.Perform(context);
+            const occ::handle<CancelIndicator> indicator = new CancelIndicator(cancelRequested);
+            mesher.Perform(context, indicator->Start());
+            ThrowIfCancelled(cancelRequested);
 
             TopLoc_Location location;
             const occ::handle<Poly_Triangulation> triangulation =
@@ -155,6 +160,8 @@ bool RemeshFace(const TopoDS_Face& face,
                 return true;
             }
         }
+    } catch (const LoadCancelled&) {
+        throw;
     } catch (const std::bad_alloc&) {
         throw;
     } catch (const Standard_OutOfMemory&) {
@@ -174,10 +181,22 @@ std::filesystem::path MeshPath(const std::filesystem::path& prefix, int level)
 
 } // namespace
 
-std::array<double, 6> PartBounds(const TopoDS_Shape& partShape)
+std::array<double, 6> PartBounds(const TopoDS_Shape& partShape,
+                                 const std::atomic<bool>* cancelRequested)
 {
+    // 逐个加入是为了中途能取消。对整个零件调用一次 AddOptimal 时，它内部也是依次加入各个面、
+    // 不在面里的边和不在边里的顶点，所以结果逐位相同
     Bnd_Box box;
-    BRepBndLib::AddOptimal(partShape, box, false, false);
+    const auto addEach = [&](TopAbs_ShapeEnum type, TopAbs_ShapeEnum typeToSkip) {
+        for (TopExp_Explorer explorer(partShape, type, typeToSkip); explorer.More();
+             explorer.Next()) {
+            ThrowIfCancelled(cancelRequested);
+            BRepBndLib::AddOptimal(explorer.Current(), box, false, false);
+        }
+    };
+    addEach(TopAbs_FACE, TopAbs_SHAPE);
+    addEach(TopAbs_EDGE, TopAbs_FACE);
+    addEach(TopAbs_VERTEX, TopAbs_EDGE);
     if (box.IsVoid() || box.IsOpen()) {
         throw std::runtime_error("无法得到有限的包围盒");
     }
@@ -188,7 +207,8 @@ std::array<double, 6> PartBounds(const TopoDS_Shape& partShape)
 
 std::uint32_t MeshPart(const TopoDS_Shape& partShape,
                        const std::array<double, 6>& bbox,
-                       const MeshLevel& level)
+                       const MeshLevel& level,
+                       const std::atomic<bool>* cancelRequested)
 {
     const double diagonal =
         std::hypot(bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]);
@@ -198,7 +218,9 @@ std::uint32_t MeshPart(const TopoDS_Shape& partShape,
     parameters.Relative = false;
     parameters.Angle = level.angularDeflection;
     parameters.InParallel = false;
-    BRepMesh_IncrementalMesh(partShape, parameters);
+    const occ::handle<CancelIndicator> indicator = new CancelIndicator(cancelRequested);
+    BRepMesh_IncrementalMesh(partShape, parameters, indicator->Start());
+    ThrowIfCancelled(cancelRequested);
 
     const double negligibleSize = kNegligibleFaceSizeRatio * diagonal;
 
@@ -207,7 +229,8 @@ std::uint32_t MeshPart(const TopoDS_Shape& partShape,
         const TopoDS_Face& face = TopoDS::Face(explorer.Current());
         TopLoc_Location location;
         if (BRep_Tool::Triangulation(face, location).IsNull()
-            && !RemeshFace(face, parameters, negligibleSize * negligibleSize)) {
+            && !RemeshFace(
+                face, parameters, negligibleSize * negligibleSize, cancelRequested)) {
             ++facesWithoutMesh;
         }
     }

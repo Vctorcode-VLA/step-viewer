@@ -1,4 +1,4 @@
-# 界面程序，Windows 和安卓共用。只通过 core/model_loader.h 和 core/mesh_data.h 使用内核
+# 界面程序，Windows 和安卓共用。只通过 core/model_loader.h、core/model_cache.h 和 core/mesh_data.h 使用内核
 find_package(Qt6 6.12 REQUIRED COMPONENTS Quick GuiPrivate ShaderTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -10,8 +10,12 @@ qt_add_qml_module(step_viewer
     SOURCES
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h
+        power_throttling.h
         step_document.cpp step_document.h
         viewport_camera.cpp viewport_camera.h)
+if(WIN32)
+    target_sources(step_viewer PRIVATE power_throttling_windows.cpp)
+endif()
 qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES shaders/model.vert shaders/model.frag)
 
 target_include_directories(step_viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
