@@ -34,6 +34,7 @@
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
 
+#include "core/assembly_parts.h"
 #include "stepbench/out_of_memory.h"
 #include "stepbench/stage_timer.h"
 #include "stepbench/step_product.h"

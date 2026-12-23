@@ -2,75 +2,21 @@
 
 #include <stdexcept>
 #include <unordered_set>
-#include <vector>
 
-#include <NCollection_DataMap.hxx>
-#include <NCollection_Sequence.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <StepBasic_ProductDefinition.hxx>
 #include <StepData_StepModel.hxx>
-#include <TCollection_AsciiString.hxx>
-#include <TDF_Label.hxx>
-#include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopoDS_TShape.hxx>
 #include <TransferBRep.hxx>
 #include <Transfer_TransientProcess.hxx>
-#include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <XSControl_TransferReader.hxx>
 #include <XSControl_WorkSession.hxx>
 
+#include "core/assembly_parts.h"
 #include "stepbench/stage_timer.h"
 #include "stepbench/step_product.h"
-
-namespace {
-
-struct LabeledPart {
-    TDF_Label label;
-    std::vector<TopLoc_Location> instances;
-};
-
-class PartCollector {
-public:
-    std::vector<LabeledPart> parts;
-
-    void Visit(const TDF_Label& label, const TopLoc_Location& location)
-    {
-        TDF_Label referred;
-        if (XCAFDoc_ShapeTool::GetReferredShape(label, referred)) {
-            Visit(referred, location * XCAFDoc_ShapeTool::GetLocation(label));
-            return;
-        }
-        if (XCAFDoc_ShapeTool::IsAssembly(label)) {
-            NCollection_Sequence<TDF_Label> components;
-            XCAFDoc_ShapeTool::GetComponents(label, components);
-            for (const TDF_Label& component : components) {
-                Visit(component, location);
-            }
-            return;
-        }
-        if (!indexByLabel_.IsBound(label)) {
-            indexByLabel_.Bind(label, parts.size());
-            parts.push_back({label, {}});
-        }
-        parts[indexByLabel_.Find(label)].instances.push_back(location);
-    }
-
-private:
-    NCollection_DataMap<TDF_Label, size_t> indexByLabel_;
-};
-
-std::string LabelName(const TDF_Label& label)
-{
-    occ::handle<TDataStd_Name> name;
-    if (!label.FindAttribute(TDataStd_Name::GetID(), name)) {
-        return std::string();
-    }
-    return TCollection_AsciiString(name->Get()).ToCString();
-}
-
-} // namespace
 
 void RunWholeMode(const std::string& stepFile,
                   const std::filesystem::path& cacheDirectory,
@@ -121,18 +67,12 @@ void RunWholeMode(const std::string& stepFile,
         // 离开作用域时释放实体模型和转换映射，只留下文档里的几何，这也是常规用法
     }
 
-    PartCollector collector;
-    NCollection_Sequence<TDF_Label> roots;
-    XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(roots);
-    for (const TDF_Label& root : roots) {
-        collector.Visit(root, TopLoc_Location());
-    }
-    for (const LabeledPart& part : collector.parts) {
+    for (const AssemblyPart& part : CollectAssemblyParts(document)) {
         const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part.label);
         if (!shape.IsNull() && failedShapes.count(shape.TShape().get()) > 0) {
             continue;
         }
-        ProcessPart(report, cacheDirectory, LabelName(part.label), shape, part.instances);
+        ProcessPart(report, cacheDirectory, part.name, shape, part.instances);
         SampleConvertMemory(report);
     }
     timer.Finish("convert");

@@ -2,19 +2,32 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepGProp.hxx>
+#include <BRepMesh_Context.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
 #include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
+#include <IMeshData_Face.hxx>
+#include <IMeshData_Model.hxx>
+#include <IMeshTools_Parameters.hxx>
+#include <Poly_Triangulation.hxx>
+#include <Standard_OutOfMemory.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Face.hxx>
 
 #include "core/face_area.h"
 #include "core/mesh_file.h"
@@ -23,6 +36,14 @@ namespace {
 
 // 体积和面积按面做自适应积分，这是每段积分的相对误差上限
 constexpr double kIntegrationTolerance = 1.0e-7;
+
+// 没有网格的面，面积小于（此值 × 零件包围盒对角线）的平方时视为看不见，不补划也不计数。
+// 相当于边长不到中级网格偏差（0.002 × 对角线）的 1%。面积按 FaceArea 的定义，是各环抵消后的净值。
+constexpr double kNegligibleFaceSizeRatio = 2.0e-5;
+
+// 补划一个面时，线性偏差依次除以这些数，直到网格面积与精确面积相符
+constexpr double kRemeshDeflectionDivisors[] = {1.0, 5.0, 25.0, 125.0};
+constexpr double kRemeshAreaTolerance = 0.1; // 相对精确面积
 
 void MeasureFaces(const TopoDS_Shape& shape, PartMetrics& metrics)
 {
@@ -61,15 +82,87 @@ void MeasureMass(const TopoDS_Shape& shape, PartMetrics& metrics)
     }
 }
 
-void MeasureBounds(const TopoDS_Shape& shape, PartMetrics& metrics)
-{
-    Bnd_Box box;
-    BRepBndLib::AddOptimal(shape, box, false, false);
-    if (box.IsVoid() || box.IsOpen()) {
-        throw std::runtime_error("无法得到有限的包围盒");
+// 边界折线被判为自交的面，BRepMesh 会直接跳过。两个环相切时常被误判，所以这里照样划，
+// 结果是否正确由调用者核对面积。
+class RemeshContext : public BRepMesh_Context {
+public:
+    bool HealModel() override
+    {
+        if (!BRepMesh_Context::HealModel()) {
+            return false;
+        }
+        for (int i = 0; i < GetModel()->FacesNb(); ++i) {
+            const IMeshData::IFaceHandle& face = GetModel()->GetFace(i);
+            if (face->IsSet(IMeshData_SelfIntersectingWire)) {
+                face->UnsetStatus(IMeshData_SelfIntersectingWire);
+                face->UnsetStatus(IMeshData_Failure);
+            }
+        }
+        return true;
     }
-    box.Get(metrics.bbox[0], metrics.bbox[1], metrics.bbox[2],
-            metrics.bbox[3], metrics.bbox[4], metrics.bbox[5]);
+};
+
+double MeshArea(const Poly_Triangulation& triangulation)
+{
+    double area = 0.0;
+    for (int i = 1; i <= triangulation.NbTriangles(); ++i) {
+        int a = 0, b = 0, c = 0;
+        triangulation.Triangle(i).Get(a, b, c);
+        const gp_XYZ origin = triangulation.Node(a).XYZ();
+        const gp_XYZ ab = triangulation.Node(b).XYZ() - origin;
+        const gp_XYZ ac = triangulation.Node(c).XYZ() - origin;
+        area += 0.5 * ab.Crossed(ac).Modulus();
+    }
+    return area;
+}
+
+// 给一个没有网格的面单独补划，结果贴到 face 上。返回 false 表示仍然没有网格，并且面积不可忽略。
+bool RemeshFace(const TopoDS_Face& face,
+                const IMeshTools_Parameters& partParameters,
+                double negligibleArea)
+{
+    if (!BRep_Tool::IsGeometric(face)) {
+        return false; // 没有曲面，既求不出面积也划不了网格
+    }
+    // 三角剖分存在面自身的坐标系里，与面的位置和朝向无关，所以去掉位置后划出的结果可以直接贴回
+    const TopoDS_Face localFace = TopoDS::Face(face.Located(TopLoc_Location()));
+    try {
+        const double exactArea = FaceArea(localFace, kIntegrationTolerance);
+        if (!std::isfinite(exactArea)) {
+            return false;
+        }
+        if (exactArea < negligibleArea) {
+            return true;
+        }
+        for (const double divisor : kRemeshDeflectionDivisors) {
+            // 每次都在新的副本上划，避免改动邻面共用的边上的离散数据
+            const TopoDS_Face copy =
+                TopoDS::Face(BRepBuilderAPI_Copy(localFace, false, false).Shape());
+            BRepMesh_IncrementalMesh mesher;
+            mesher.SetShape(copy);
+            mesher.ChangeParameters() = partParameters;
+            mesher.ChangeParameters().Deflection /= divisor;
+            const occ::handle<RemeshContext> context = new RemeshContext;
+            mesher.Perform(context);
+
+            TopLoc_Location location;
+            const occ::handle<Poly_Triangulation> triangulation =
+                BRep_Tool::Triangulation(copy, location);
+            if (!triangulation.IsNull()
+                && std::abs(MeshArea(*triangulation) - exactArea)
+                       <= kRemeshAreaTolerance * exactArea) {
+                BRep_Builder().UpdateFace(face, triangulation);
+                return true;
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const Standard_OutOfMemory&) {
+        throw;
+    } catch (const std::exception&) { // Standard_Failure 也由它派生
+        // 面积积分失败，或零件太小使偏差低于 BRepMesh 的下限：这个面留空，不影响零件的其他面
+    }
+    return false;
 }
 
 std::filesystem::path MeshPath(const std::filesystem::path& prefix, int level)
@@ -81,27 +174,62 @@ std::filesystem::path MeshPath(const std::filesystem::path& prefix, int level)
 
 } // namespace
 
+std::array<double, 6> PartBounds(const TopoDS_Shape& partShape)
+{
+    Bnd_Box box;
+    BRepBndLib::AddOptimal(partShape, box, false, false);
+    if (box.IsVoid() || box.IsOpen()) {
+        throw std::runtime_error("无法得到有限的包围盒");
+    }
+    std::array<double, 6> b = {};
+    box.Get(b[0], b[1], b[2], b[3], b[4], b[5]);
+    return b;
+}
+
+std::uint32_t MeshPart(const TopoDS_Shape& partShape,
+                       const std::array<double, 6>& bbox,
+                       const MeshLevel& level)
+{
+    const double diagonal =
+        std::hypot(bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]);
+    // 整件和补划共用一份参数，其余参数为默认值
+    IMeshTools_Parameters parameters;
+    parameters.Deflection = level.deflectionRatio * diagonal;
+    parameters.Relative = false;
+    parameters.Angle = level.angularDeflection;
+    parameters.InParallel = false;
+    BRepMesh_IncrementalMesh(partShape, parameters);
+
+    const double negligibleSize = kNegligibleFaceSizeRatio * diagonal;
+
+    std::uint32_t facesWithoutMesh = 0;
+    for (TopExp_Explorer explorer(partShape, TopAbs_FACE); explorer.More(); explorer.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(explorer.Current());
+        TopLoc_Location location;
+        if (BRep_Tool::Triangulation(face, location).IsNull()
+            && !RemeshFace(face, parameters, negligibleSize * negligibleSize)) {
+            ++facesWithoutMesh;
+        }
+    }
+    return facesWithoutMesh;
+}
+
 PartMetrics ConvertPart(const TopoDS_Shape& partShape, const std::filesystem::path& cachePrefix)
 {
     PartMetrics metrics;
     MeasureFaces(partShape, metrics);
     MeasureMass(partShape, metrics);
-    MeasureBounds(partShape, metrics);
+    metrics.bbox = PartBounds(partShape);
 
-    const std::array<double, 6>& b = metrics.bbox;
-    const double diagonal = std::hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
     try {
         for (int level = 0; level < kMeshLevelCount; ++level) {
-            BRepMesh_IncrementalMesh(partShape,
-                                     kMeshLevels[level].deflectionRatio * diagonal,
-                                     false,
-                                     kMeshLevels[level].angularDeflection,
-                                     false);
+            const std::uint32_t facesWithoutMesh =
+                MeshPart(partShape, metrics.bbox, kMeshLevels[level]);
             const MeshFileStats stats = WriteMeshFile(partShape, MeshPath(cachePrefix, level));
             BRepTools::Clean(partShape);
             metrics.triangles[level] = stats.triangles;
             metrics.meshBytes[level] = stats.fileBytes;
-            metrics.facesWithoutMesh = std::max(metrics.facesWithoutMesh, stats.facesWithoutMesh);
+            metrics.facesWithoutMesh = std::max(metrics.facesWithoutMesh, facesWithoutMesh);
         }
     } catch (...) {
         BRepTools::Clean(partShape);

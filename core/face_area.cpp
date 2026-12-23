@@ -25,7 +25,7 @@ double Integrate(math_Function& function, double lower, double upper, double tol
     const math_KronrodSingleIntegration integral(
         function, lower, upper, kKronrodPoints, tolerance, kMaxIterations);
     if (!integral.IsDone()) {
-        throw std::runtime_error("面积积分不收敛");
+        throw std::runtime_error("面积积分失败");
     }
     return integral.Value();
 }

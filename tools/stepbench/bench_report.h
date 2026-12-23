@@ -62,7 +62,5 @@ void ProcessPart(BenchReport& report,
 // 在零件的几何释放之后调用。
 void SampleConvertMemory(BenchReport& report);
 
-bool HasFaces(const TopoDS_Shape& shape);
-
 // 写失败时抛出 std::runtime_error。
 void WriteReport(const BenchReport& report, const std::filesystem::path& path);

@@ -8,9 +8,9 @@
 #include <stdexcept>
 
 #include <Standard_OutOfMemory.hxx>
-#include <TopExp_Explorer.hxx>
 #include <gp_Pnt.hxx>
 
+#include "core/assembly_parts.h"
 #include "stepbench/out_of_memory.h"
 
 namespace {
@@ -157,11 +157,6 @@ void ExtendAssemblyBox(BenchReport& report,
 
 } // namespace
 
-bool HasFaces(const TopoDS_Shape& shape)
-{
-    return !shape.IsNull() && TopExp_Explorer(shape, TopAbs_FACE).More();
-}
-
 void ProcessPart(BenchReport& report,
                  const std::filesystem::path& cacheDirectory,
                  const std::string& name,
@@ -172,11 +167,7 @@ void ProcessPart(BenchReport& report,
         ++report.emptyParts;
         return;
     }
-    const TopLoc_Location own = shape.Location();
-    shape.Location(TopLoc_Location());
-    for (TopLoc_Location& instance : instances) {
-        instance = instance * own;
-    }
+    MoveOwnLocationToInstances(shape, instances);
 
     SetCurrentPart(name);
     char number[16];

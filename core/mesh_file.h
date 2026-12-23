@@ -1,7 +1,7 @@
 // 网格缓存文件（暂定格式，小端）：
 //   8 字节标识 "STPVMESH"，uint32 格式号，uint32 顶点数 V，uint32 三角形数 T，uint32 面数 F，
 //   float32 位置 x3V，float32 法向 x3V，uint32 顶点序号 x3T，
-//   每个面一条 (uint32 首个三角形序号, uint32 三角形数)。
+//   每个面一条 (uint32 首个三角形序号, uint32 三角形数)，没有网格的面三角形数为 0。
 // 面的顺序与 TopExp_Explorer 遍历零件的顺序一致，顶点不跨面共享。
 #pragma once
 
@@ -12,7 +12,6 @@
 
 struct MeshFileStats {
     std::uint32_t triangles = 0;
-    std::uint32_t facesWithoutMesh = 0; // 没有划出网格的面，文件里三角形数记为 0
     std::uint64_t fileBytes = 0;
 };
 

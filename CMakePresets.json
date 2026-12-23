@@ -2,27 +2,60 @@
   "version": 3,
   "configurePresets": [
     {
-      "name": "release",
+      "name": "windows-release",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/release",
+      "binaryDir": "${sourceDir}/build/windows-release",
+      "environment": {
+        "PATH": "D:/Qt/6.12.1/mingw_64/bin;D:/Qt/Tools/mingw1510_64/bin;$penv{PATH}"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_COMPILER": "gcc",
-        "CMAKE_CXX_COMPILER": "g++",
-        "CMAKE_PREFIX_PATH": "${sourceDir}/_deps/occt-install"
+        "CMAKE_C_COMPILER": "D:/Qt/Tools/mingw1510_64/bin/gcc.exe",
+        "CMAKE_CXX_COMPILER": "D:/Qt/Tools/mingw1510_64/bin/g++.exe",
+        "CMAKE_PREFIX_PATH": "${sourceDir}/_deps/occt-windows;D:/Qt/6.12.1/mingw_64",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/package/windows"
+      }
+    },
+    {
+      "name": "android-arm64-release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android-arm64-release",
+      "toolchainFile": "D:/Qt/6.12.1/android_arm64_v8a/lib/cmake/Qt6/qt.toolchain.cmake",
+      "environment": {
+        "JAVA_HOME": "C:/Program Files/Java/jdk-21",
+        "ANDROID_SDK_ROOT": "D:/Android/Sdk",
+        "ANDROID_HOME": "D:/Android/Sdk",
+        "ANDROID_NDK_ROOT": "D:/Android/Sdk/ndk/30.0.16248370",
+        "ANDROID_USER_HOME": "D:/Android/user-home",
+        "GRADLE_USER_HOME": "D:/Android/gradle-home",
+        "TEMP": "D:/Android/tmp",
+        "TMP": "D:/Android/tmp",
+        "PATH": "D:/Qt/6.12.1/mingw_64/bin;D:/Qt/Tools/mingw1510_64/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "QT_ANDROID_DEPLOYMENT_TYPE": "Debug",
+        "QT_HOST_PATH": "D:/Qt/6.12.1/mingw_64",
+        "ANDROID_SDK_ROOT": "D:/Android/Sdk",
+        "ANDROID_NDK_ROOT": "D:/Android/Sdk/ndk/30.0.16248370",
+        "OpenCASCADE_DIR": "${sourceDir}/_deps/occt-android-arm64/lib/cmake/opencascade"
       }
     }
   ],
   "buildPresets": [
     {
-      "name": "release",
-      "configurePreset": "release"
+      "name": "windows-release",
+      "configurePreset": "windows-release"
+    },
+    {
+      "name": "android-arm64-release",
+      "configurePreset": "android-arm64-release"
     }
   ],
   "testPresets": [
     {
-      "name": "release",
-      "configurePreset": "release",
+      "name": "windows-release",
+      "configurePreset": "windows-release",
       "output": {
         "outputOnFailure": true
       }
