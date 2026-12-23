@@ -21,6 +21,7 @@
 #include <TopoDS_TShape.hxx>
 #include <gp_Trsf.hxx>
 
+#include "core/assembly_nodes.h"
 #include "core/face_mesh.h"
 #include "core/large_block_cache.h"
 #include "core/load_cancel.h"
@@ -303,31 +304,39 @@ std::vector<std::vector<std::size_t>> GroupPartsBySharedShapes(
     return groups;
 }
 
-LoadedModel ProcessParts(const std::vector<SourcePart>& parts, const LoadOptions& options)
+LoadedModel ProcessParts(const SourceModel& source, const LoadOptions& options)
 {
     if (options.onProgress) {
         options.onProgress(LoadStage::ProcessParts, 0.0);
     }
-    std::vector<PartResult> results = PartProcessor(parts, options).Run();
+    std::vector<PartResult> results = PartProcessor(source.parts, options).Run();
 
     LoadedModel model;
-    for (std::size_t index = 0; index < parts.size(); ++index) {
-        const SourcePart& source = parts[index];
+    std::vector<std::int32_t> newPartIndex;
+    for (std::size_t index = 0; index < source.parts.size(); ++index) {
+        const SourcePart& sourcePart = source.parts[index];
         PartResult& result = results[index];
         if (result.mesh.indices.empty()) {
-            model.failedParts.push_back(source.name);
+            model.failedParts.push_back(sourcePart.name);
+            newPartIndex.push_back(-1);
             continue;
         }
         model.facesWithoutMesh += result.facesWithoutMesh;
         ModelPart part;
-        part.name = source.name;
+        part.name = sourcePart.name;
         part.mesh = std::move(result.mesh);
         part.bbox = result.bbox;
-        for (const TopLoc_Location& instance : source.instances) {
+        for (const TopLoc_Location& instance : sourcePart.instances) {
             part.instances.push_back(RowMajorMatrix(instance.Transformation()));
         }
+        // mesh.faces 对每个面都有一项，没划出网格的面也有，所以颜色不必重新对齐
+        part.faceColors = sourcePart.faceColors;
+        part.instanceColors = sourcePart.instanceColors;
+        newPartIndex.push_back(static_cast<std::int32_t>(model.parts.size()));
         model.parts.push_back(std::move(part));
     }
     model.bbox = WorldBounds(model.parts);
+    model.nodes = source.nodes;
+    RemapNodeParts(model.nodes, newPartIndex);
     return model;
 }

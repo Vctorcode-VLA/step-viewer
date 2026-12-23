@@ -5,9 +5,10 @@
 #include <utility>
 
 #include <QByteArray>
-#include <QColor>
 #include <QCoreApplication>
 #include <QFile>
+
+#include "app/part_palette.h"
 
 namespace {
 
@@ -18,18 +19,12 @@ struct CameraUniforms {
 };
 struct InstanceUniforms {
     float model[16]; // 列主序
-    float color[4];
+    float color[4]; // a 是面色的权重
+    float highlight[4];
 };
-static_assert(sizeof(CameraUniforms) == 128 && sizeof(InstanceUniforms) == 80);
+static_assert(sizeof(CameraUniforms) == 128 && sizeof(InstanceUniforms) == 96);
 
 const QColor kTransparent(0, 0, 0, 0); // 背景由界面画在视图下面
-
-// 第一版不读 STEP 里的颜色，按零件序号循环取色
-constexpr float kPartColors[][3] = {
-    {0.36f, 0.56f, 0.78f}, {0.90f, 0.60f, 0.34f}, {0.45f, 0.70f, 0.47f}, {0.80f, 0.42f, 0.42f},
-    {0.60f, 0.52f, 0.76f}, {0.86f, 0.76f, 0.40f}, {0.38f, 0.70f, 0.72f}, {0.83f, 0.55f, 0.70f},
-    {0.62f, 0.52f, 0.42f}, {0.60f, 0.66f, 0.72f},
-};
 
 QShader LoadShader(const QString& name)
 {
@@ -38,7 +33,7 @@ QShader LoadShader(const QString& name)
 }
 
 InstanceUniforms MakeInstanceUniforms(const std::array<double, 12>& toWorld,
-                                      const std::array<double, 3>& sceneOrigin, std::size_t partIndex)
+                                      const std::array<double, 3>& sceneOrigin)
 {
     InstanceUniforms uniforms = {};
     for (int row = 0; row < 3; ++row) {
@@ -49,10 +44,27 @@ InstanceUniforms MakeInstanceUniforms(const std::array<double, 12>& toWorld,
         uniforms.model[12 + row] = float(toWorld[row * 4 + 3] - sceneOrigin[row]);
     }
     uniforms.model[15] = 1.0f;
-    const float* color = kPartColors[partIndex % std::size(kPartColors)];
-    std::memcpy(uniforms.color, color, 3 * sizeof(float));
-    uniforms.color[3] = 1.0f;
     return uniforms;
+}
+
+// 每个顶点 4 个字节：它所在的面自己的颜色，没有时全为 0
+QByteArray VertexColors(const ModelPart& part)
+{
+    QByteArray colors(qsizetype(part.mesh.positions.size() / 3 * sizeof(ColorBytes)), '\0');
+    char* bytes = colors.data();
+    for (std::size_t face = 0; face < part.faceColors.size(); ++face) {
+        const ColorBytes& color = part.faceColors[face];
+        if (color[3] == 0) {
+            continue;
+        }
+        const MeshFaceRange& range = part.mesh.faces[face];
+        const std::size_t begin = std::size_t{3} * range.firstTriangle;
+        const std::size_t end = begin + std::size_t{3} * range.triangleCount;
+        for (std::size_t i = begin; i < end; ++i) { // 顶点不跨面共享，不会互相覆盖
+            std::memcpy(bytes + part.mesh.indices[i] * sizeof(ColorBytes), color.data(), sizeof(ColorBytes));
+        }
+    }
+    return colors;
 }
 
 // 不复制，数据要保持到这一帧结束；QRhi 在一帧之内就把它写进图形缓冲
@@ -92,6 +104,17 @@ void ModelRenderer::synchronize(QQuickRhiItem* item)
         m_sceneOrigin = viewport->sceneOrigin();
         m_modelNeedsUpload = true;
     }
+    std::shared_ptr<const InstanceDisplay> display = viewport->instanceDisplay();
+    if (display && display->model != m_model) {
+        display.reset(); // 模型刚换，装配树还没跟上
+    }
+    if (m_display != display || m_highlightColor != viewport->highlightColor()
+        || m_useFileColors != viewport->useFileColors()) {
+        m_display = std::move(display);
+        m_highlightColor = viewport->highlightColor();
+        m_useFileColors = viewport->useFileColors();
+        m_instancesNeedWrite = true;
+    }
 }
 
 void ModelRenderer::render(QRhiCommandBuffer* cb)
@@ -115,6 +138,10 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
         releaseModelBuffers();
     }
 
+    if (m_instancesNeedWrite && !m_parts.empty()) {
+        writeInstances(updates);
+    }
+    m_instancesNeedWrite = false;
     if (!m_parts.empty()) {
         const QMatrix4x4 view = m_camera.viewMatrix();
         const QMatrix4x4 viewProjection =
@@ -134,9 +161,13 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
             const QRhiCommandBuffer::VertexInput inputs[] = {
                 {part.vertices.get(), 0},
                 {part.vertices.get(), part.normalOffset},
+                {part.vertices.get(), part.colorOffset},
             };
-            cb->setVertexInput(0, 2, inputs, part.indices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+            cb->setVertexInput(0, 3, inputs, part.indices.get(), 0, QRhiCommandBuffer::IndexUInt32);
             for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
+                if (isHidden(part.firstInstance + i)) {
+                    continue;
+                }
                 const QRhiCommandBuffer::DynamicOffset offset(1, (part.firstInstance + i) * m_instanceStride);
                 cb->setShaderResources(m_bindings.get(), 1, &offset);
                 cb->drawIndexed(part.indexCount);
@@ -186,18 +217,18 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
         return false;
     }
 
-    QByteArray instanceData(qsizetype(instanceCount * m_instanceStride), '\0');
     std::uint32_t nextInstance = 0;
     m_parts.reserve(m_model->parts.size());
-    for (std::size_t partIndex = 0; partIndex < m_model->parts.size(); ++partIndex) {
-        const ModelPart& part = m_model->parts[partIndex];
+    for (const ModelPart& part : m_model->parts) {
         const QByteArray positions = BytesWithoutCopy(part.mesh.positions);
         const QByteArray normals = BytesWithoutCopy(part.mesh.normals);
         const QByteArray indices = BytesWithoutCopy(part.mesh.indices);
+        const QByteArray colors = VertexColors(part); // 自己持有数据，由更新批次保留到用完
 
         PartBuffers buffers;
         buffers.vertices = createBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer,
-                                        std::size_t(positions.size()) + std::size_t(normals.size()));
+                                        std::size_t(positions.size()) + std::size_t(normals.size())
+                                            + std::size_t(colors.size()));
         buffers.indices =
             createBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer, std::size_t(indices.size()));
         if (!buffers.vertices || !buffers.indices) {
@@ -205,22 +236,18 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
             return false;
         }
         buffers.normalOffset = std::uint32_t(positions.size());
+        buffers.colorOffset = buffers.normalOffset + std::uint32_t(normals.size());
         buffers.indexCount = std::uint32_t(part.mesh.indices.size());
         buffers.firstInstance = nextInstance;
         buffers.instanceCount = std::uint32_t(part.instances.size());
         updates->uploadStaticBuffer(buffers.vertices.get(), 0, positions);
         updates->uploadStaticBuffer(buffers.vertices.get(), buffers.normalOffset, normals);
+        updates->uploadStaticBuffer(buffers.vertices.get(), buffers.colorOffset, colors);
         updates->uploadStaticBuffer(buffers.indices.get(), 0, indices);
+        nextInstance += buffers.instanceCount;
         m_parts.push_back(std::move(buffers));
-
-        for (const std::array<double, 12>& toWorld : part.instances) {
-            const InstanceUniforms uniforms = MakeInstanceUniforms(toWorld, m_sceneOrigin, partIndex);
-            std::memcpy(instanceData.data() + std::size_t(nextInstance) * m_instanceStride, &uniforms,
-                        sizeof(uniforms));
-            ++nextInstance;
-        }
     }
-    updates->updateDynamicBuffer(m_instanceBuffer.get(), 0, instanceData);
+    m_instancesNeedWrite = true;
 
     // 绑定的布局始终相同，换模型时管线可以继续用
     if (!m_bindings) {
@@ -248,10 +275,11 @@ bool ModelRenderer::createPipeline()
         {QRhiShaderStage::Fragment, LoadShader(QStringLiteral(":/shaders/model.frag.qsb"))},
     });
     QRhiVertexInputLayout layout;
-    layout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}});
+    layout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}, {sizeof(ColorBytes)}});
     layout.setAttributes({
         {0, 0, QRhiVertexInputAttribute::Float3, 0},
         {1, 1, QRhiVertexInputAttribute::Float3, 0},
+        {2, 2, QRhiVertexInputAttribute::UNormByte4, 0},
     });
     pipeline->setVertexInputLayout(layout);
     pipeline->setDepthTest(true);
@@ -266,6 +294,40 @@ bool ModelRenderer::createPipeline()
     }
     m_pipeline = std::move(pipeline);
     return true;
+}
+
+void ModelRenderer::writeInstances(QRhiResourceUpdateBatch* updates)
+{
+    QByteArray data(qsizetype(m_instanceBuffer->size()), '\0');
+    std::size_t index = 0;
+    for (std::size_t partIndex = 0; partIndex < m_model->parts.size(); ++partIndex) {
+        const ModelPart& part = m_model->parts[partIndex];
+        for (std::size_t i = 0; i < part.instances.size(); ++i, ++index) {
+            InstanceUniforms uniforms = MakeInstanceUniforms(part.instances[i], m_sceneOrigin);
+            std::memcpy(uniforms.color, PartPaletteColor(partIndex), 3 * sizeof(float));
+            if (m_useFileColors) {
+                if (!part.instanceColors.empty() && part.instanceColors[i][3] != 0) {
+                    for (int channel = 0; channel < 3; ++channel) {
+                        uniforms.color[channel] = float(part.instanceColors[i][channel]) / 255.0f;
+                    }
+                }
+                uniforms.color[3] = 1.0f;
+            }
+            if (m_display && (m_display->flags[index] & InstanceSelected)) {
+                uniforms.highlight[0] = m_highlightColor.redF();
+                uniforms.highlight[1] = m_highlightColor.greenF();
+                uniforms.highlight[2] = m_highlightColor.blueF();
+                uniforms.highlight[3] = 1.0f;
+            }
+            std::memcpy(data.data() + index * m_instanceStride, &uniforms, sizeof(uniforms));
+        }
+    }
+    updates->updateDynamicBuffer(m_instanceBuffer.get(), 0, data);
+}
+
+bool ModelRenderer::isHidden(std::uint32_t instance) const
+{
+    return m_display && (m_display->flags[instance] & InstanceHidden);
 }
 
 void ModelRenderer::releaseModelBuffers()

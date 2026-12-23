@@ -7,11 +7,13 @@
 #include <memory>
 #include <vector>
 
+#include <QColor>
 #include <QPointer>
 #include <QQuickRhiItem>
 #include <QString>
 #include <rhi/qrhi.h>
 
+#include "app/assembly_state.h"
 #include "app/model_viewport_item.h"
 #include "app/viewport_camera.h"
 #include "core/model_loader.h"
@@ -24,9 +26,10 @@ protected:
 
 private:
     struct PartBuffers {
-        std::unique_ptr<QRhiBuffer> vertices; // 先是全部位置，再是全部法向
+        std::unique_ptr<QRhiBuffer> vertices; // 依次是全部位置、全部法向、全部面色
         std::unique_ptr<QRhiBuffer> indices;
         std::uint32_t normalOffset = 0;
+        std::uint32_t colorOffset = 0;
         std::uint32_t indexCount = 0;
         std::uint32_t firstInstance = 0;
         std::uint32_t instanceCount = 0;
@@ -37,6 +40,8 @@ private:
     // 以下两个失败时返回 false，原因由 reportError 记录
     bool uploadModel(QRhiResourceUpdateBatch* updates);
     bool createPipeline();
+    void writeInstances(QRhiResourceUpdateBatch* updates); // 整个重写 m_instanceBuffer
+    bool isHidden(std::uint32_t instance) const;
     void releaseModelBuffers();
     void reportError(const QString& error) const; // 空字符串表示恢复正常
     void reportModelDisplayed() const;
@@ -49,6 +54,10 @@ private:
     std::shared_ptr<const LoadedModel> m_model; // 图形设备重建后要用它重新上传
     std::array<double, 3> m_sceneOrigin = {};
     bool m_modelNeedsUpload = false;
+    std::shared_ptr<const InstanceDisplay> m_display; // 只存 m_model 的；为空时全部可见、没有选中
+    QColor m_highlightColor;
+    bool m_useFileColors = true;
+    bool m_instancesNeedWrite = false;
 
     std::vector<PartBuffers> m_parts;
     std::unique_ptr<QRhiBuffer> m_cameraBuffer;

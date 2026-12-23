@@ -70,16 +70,17 @@ void ViewportCamera::setStandardView(StandardView view)
 void ViewportCamera::fitToView()
 {
     m_target = m_sceneCenter;
-    // 包围盒投影到视图平面后关于中心对称，各半轴投影长度的绝对值之和就是半宽和半高
-    const QVector3D x = m_worldToView.rotatedVector(QVector3D(m_sceneHalfExtent.x(), 0.0f, 0.0f));
-    const QVector3D y = m_worldToView.rotatedVector(QVector3D(0.0f, m_sceneHalfExtent.y(), 0.0f));
-    const QVector3D z = m_worldToView.rotatedVector(QVector3D(0.0f, 0.0f, m_sceneHalfExtent.z()));
-    const float width = 2.0f * (std::abs(x.x()) + std::abs(y.x()) + std::abs(z.x()));
-    const float height = 2.0f * (std::abs(x.y()) + std::abs(y.y()) + std::abs(z.y()));
-    const float heightForWidth = width * float(m_viewportSize.height() / m_viewportSize.width());
     // 细长零件正对端面时投影可能接近一个点，留一个下限
     const float minimum = 2.0f * m_sceneHalfExtent.length() * kMinViewRatio;
-    m_viewHeight = std::max({height, heightForWidth, minimum}) * kFitMargin;
+    m_viewHeight = std::max(heightToContain(m_sceneHalfExtent), minimum) * kFitMargin;
+}
+
+void ViewportCamera::fitToBounds(const QVector3D& minimum, const QVector3D& maximum)
+{
+    m_target = (minimum + maximum) * 0.5f;
+    const float diameter = 2.0f * m_sceneHalfExtent.length();
+    m_viewHeight = std::clamp(heightToContain((maximum - minimum) * 0.5f) * kFitMargin,
+                              diameter * kMinViewRatio, diameter * kMaxViewRatio);
 }
 
 void ViewportCamera::rotate(const QPointF& pixelDelta)
@@ -139,6 +140,21 @@ QPointF ViewportCamera::viewportCenter() const
     return {m_viewportSize.width() / 2.0, m_viewportSize.height() / 2.0};
 }
 
+ViewRay ViewportCamera::rayThrough(const QPointF& position) const
+{
+    // 正交投影，视线都与视线方向平行。先取过注视点、与屏幕平行的平面上的点，再朝观察者退到包围球之外
+    const QVector3D point = m_target + pixelsToWorld(position - viewportCenter());
+    const QVector3D towardViewer = m_worldToView.conjugated().rotatedVector(QVector3D(0.0f, 0.0f, 1.0f));
+    const float centerHeight = m_worldToView.rotatedVector(m_sceneCenter - m_target).z();
+    const double distance = double(centerHeight) + 2.0 * double(m_sceneHalfExtent.length());
+    ViewRay ray;
+    for (int axis = 0; axis < 3; ++axis) {
+        ray.origin[axis] = double(point[axis]) + double(towardViewer[axis]) * distance;
+        ray.direction[axis] = -double(towardViewer[axis]);
+    }
+    return ray;
+}
+
 QMatrix4x4 ViewportCamera::viewMatrix() const
 {
     QMatrix4x4 view;
@@ -163,6 +179,17 @@ QMatrix4x4 ViewportCamera::projectionMatrix() const
 float ViewportCamera::worldPerPixel() const
 {
     return m_viewHeight / float(m_viewportSize.height());
+}
+
+float ViewportCamera::heightToContain(const QVector3D& halfExtent) const
+{
+    // 包围盒投影到视图平面后关于中心对称，各半轴投影长度的绝对值之和就是半宽和半高
+    const QVector3D x = m_worldToView.rotatedVector(QVector3D(halfExtent.x(), 0.0f, 0.0f));
+    const QVector3D y = m_worldToView.rotatedVector(QVector3D(0.0f, halfExtent.y(), 0.0f));
+    const QVector3D z = m_worldToView.rotatedVector(QVector3D(0.0f, 0.0f, halfExtent.z()));
+    const float width = 2.0f * (std::abs(x.x()) + std::abs(y.x()) + std::abs(z.x()));
+    const float height = 2.0f * (std::abs(x.y()) + std::abs(y.y()) + std::abs(z.y()));
+    return std::max(height, width * float(m_viewportSize.height() / m_viewportSize.width()));
 }
 
 QVector3D ViewportCamera::pixelsToWorld(const QPointF& pixels) const

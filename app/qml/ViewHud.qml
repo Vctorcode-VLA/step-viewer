@@ -1,4 +1,4 @@
-// 浮在视图顶部的工具条：适合窗口、视图定向
+// 浮在视图顶部的工具条：适合窗口、文件颜色、视图定向
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,6 +9,7 @@ Rectangle {
     id: root
 
     required property ModelViewportItem viewport
+    readonly property bool menuOpen: viewMenu.visible
 
     implicitWidth: row.width + 2 * (Theme.space4 + Theme.lineWidth)
     implicitHeight: row.height + 2 * (Theme.space4 + Theme.lineWidth)
@@ -28,6 +29,13 @@ Rectangle {
             iconName: "fit"
             iconColor: Theme.text
             onClicked: root.viewport.fitToView()
+        }
+        IconButton {
+            iconName: "palette"
+            iconColor: Theme.text
+            engaged: AppSettings.fileColorsShown
+            tip: "文件颜色"
+            onClicked: AppSettings.fileColorsShown = !AppSettings.fileColorsShown
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter

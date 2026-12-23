@@ -1,4 +1,4 @@
-// 搜索框。内容与 library.searchText 双向同步：切换文件夹时文件库会清掉它
+// 搜索框。使用者把搜索词绑到 value，并在 valueEdited 里写回去
 import QtQuick
 import QtQuick.Controls.Basic
 import StepViewer
@@ -6,12 +6,25 @@ import StepViewer
 Rectangle {
     id: root
 
-    required property FileLibrary library
+    property string value // 外部的搜索词；外部清掉它时框里的文字跟着清
+    property string placeholderText
+    property string keyHint // 框里没有文字时右侧显示的快捷键
     readonly property bool editing: field.activeFocus
+    signal valueEdited(string text)
+    signal dismissed() // 按 Esc 清空并放开了焦点
 
     function focusInput() {
         field.forceActiveFocus()
         field.selectAll()
+    }
+
+    function releaseFocus() {
+        field.focus = false
+    }
+
+    onValueChanged: {
+        if (field.text !== value)
+            field.text = value
     }
 
     implicitWidth: Theme.searchWidth
@@ -58,17 +71,18 @@ Rectangle {
         verticalAlignment: TextInput.AlignVCenter
         font.pixelSize: Theme.fontBody
         color: Theme.text
-        placeholderText: "搜索文件名"
+        placeholderText: root.placeholderText
         placeholderTextColor: Theme.text3
         selectionColor: Theme.accent
         selectedTextColor: Theme.accentText
         selectByMouse: true
         background: null
-        text: root.library.searchText
-        onTextEdited: root.library.searchText = text
+        text: root.value
+        onTextEdited: root.valueEdited(text)
         Keys.onEscapePressed: {
-            root.library.searchText = ""
+            root.valueEdited("")
             focus = false
+            root.dismissed()
         }
     }
 
@@ -76,7 +90,7 @@ Rectangle {
         id: hint
         anchors { right: parent.right; rightMargin: Theme.space10; verticalCenter: parent.verticalCenter }
         visible: field.text.length === 0
-        text: "Ctrl+F"
+        text: root.keyHint
         color: Theme.text3
         font.pixelSize: Theme.fontTiny
     }
@@ -89,16 +103,8 @@ Rectangle {
         iconName: "close"
         iconColor: Theme.text3
         onClicked: {
-            root.library.searchText = ""
+            root.valueEdited("")
             field.forceActiveFocus()
-        }
-    }
-
-    Connections {
-        target: root.library
-        function onSearchTextChanged() {
-            if (field.text !== root.library.searchText)
-                field.text = root.library.searchText
         }
     }
 }

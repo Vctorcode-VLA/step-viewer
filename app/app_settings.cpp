@@ -72,6 +72,8 @@ AppSettings::AppSettings(const QString& dataDirOption, QObject* parent)
     m_viewMode = StoredChoice(m_settings, QStringLiteral("viewMode"), kViewModes);
     m_sortKey = StoredChoice(m_settings, QStringLiteral("sortKey"), kSortKeys);
     m_sortDescending = m_settings.value(QStringLiteral("sortDescending"), false).toBool();
+    m_assemblyPanelVisible = m_settings.value(QStringLiteral("assemblyPanelVisible"), true).toBool();
+    m_fileColorsShown = m_settings.value(QStringLiteral("fileColorsShown"), true).toBool();
 
     const QString storedDirectory = m_settings.value(DataDirectoryKey()).toString();
     m_dataDirectory = !dataDirOption.isEmpty() ? CleanAbsolutePath(dataDirOption)
@@ -147,6 +149,26 @@ void AppSettings::setSortDescending(bool descending)
     m_sortDescending = descending;
     save(QStringLiteral("sortDescending"), descending);
     emit sortChanged();
+}
+
+void AppSettings::setAssemblyPanelVisible(bool visible)
+{
+    if (m_assemblyPanelVisible == visible) {
+        return;
+    }
+    m_assemblyPanelVisible = visible;
+    save(QStringLiteral("assemblyPanelVisible"), visible);
+    emit assemblyPanelVisibleChanged();
+}
+
+void AppSettings::setFileColorsShown(bool shown)
+{
+    if (m_fileColorsShown == shown) {
+        return;
+    }
+    m_fileColorsShown = shown;
+    save(QStringLiteral("fileColorsShown"), shown);
+    emit fileColorsShownChanged();
 }
 
 void AppSettings::setNextDataDirectory(const QString& directory)

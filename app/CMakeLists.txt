@@ -1,5 +1,5 @@
-# 界面程序，Windows 和安卓共用。只通过 core/model_loader.h、core/model_cache.h 和 core/mesh_data.h 使用内核，
-# 文件库的存取在 library/ 里
+# 界面程序，Windows 和安卓共用。只通过 core/model_loader.h、core/model_cache.h、core/model_picking.h
+# 和 core/mesh_data.h 使用内核，文件库的存取在 library/ 里
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(step_viewer main.cpp)
@@ -14,6 +14,8 @@ qt_add_qml_module(step_viewer
         qml/AppDialog.qml
         qml/AppIcon.qml
         qml/AppText.qml
+        qml/AssemblyPanel.qml
+        qml/AssemblyTreeRow.qml
         qml/ConfirmDialog.qml
         qml/DataDirectoryPicker.qml
         qml/DropHint.qml
@@ -26,6 +28,7 @@ qt_add_qml_module(step_viewer
         qml/FolderTile.qml
         qml/IconButton.qml
         qml/InputField.qml
+        qml/IsolateBar.qml
         qml/LibraryContent.qml
         qml/LibraryPage.qml
         qml/LibraryToolbar.qml
@@ -49,10 +52,13 @@ qt_add_qml_module(step_viewer
         qml/ViewHud.qml
     SOURCES
         app_settings.cpp app_settings.h
+        assembly_state.cpp assembly_state.h
+        assembly_tree.cpp assembly_tree.h
         file_library.cpp file_library.h
         library_list_models.cpp library_list_models.h
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h
+        part_palette.h
         power_throttling.h
         step_document.cpp step_document.h
         viewport_camera.cpp viewport_camera.h

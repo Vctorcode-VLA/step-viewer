@@ -23,12 +23,12 @@ MenuItem {
             id: entryIcon
             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
             name: control.iconName
-            color: control.danger ? Theme.danger : Theme.text2
+            color: !control.enabled ? Theme.text3 : control.danger ? Theme.danger : Theme.text2
         }
         AppText {
             anchors { left: entryIcon.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
             text: control.text
-            color: control.danger ? Theme.danger : Theme.text
+            color: !control.enabled ? Theme.text3 : control.danger ? Theme.danger : Theme.text
         }
         AppText {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }

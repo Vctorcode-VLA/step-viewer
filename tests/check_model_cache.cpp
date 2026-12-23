@@ -1,4 +1,4 @@
-// 检查缓存文件的读写：写入再读回逐字段相同，截短和损坏的文件读出来是空。
+// 检查缓存文件的读写：写入再读回逐字段相同，截短和损坏的文件读出来是空，自相矛盾的模型写不出去。
 // 参数是放临时文件的目录。不依赖 OpenCASCADE。
 #include <algorithm>
 #include <cstddef>
@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,8 @@
 
 namespace {
 
-// 两个零件（其中一个有多个面，含没有网格的面）和一个失败零件
+// 两个零件（其中一个有多个面，含没有网格的面）、一个失败零件和两级装配树。
+// 底板有面颜色和实例颜色，销钉都没有
 LoadedModel MakeModel()
 {
     ModelPart plate;
@@ -28,6 +31,8 @@ LoadedModel MakeModel()
     plate.mesh.faces = {{0, 2}, {2, 0}, {2, 1}};
     plate.bbox = {0, 0, 0, 2, 1, 0};
     plate.instances = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7}};
+    plate.faceColors = {{128, 64, 191, 255}, {}, {1, 2, 3, 255}};
+    plate.instanceColors = {{}, {250, 0, 5, 255}};
 
     ModelPart pin;
     pin.name = u8"销钉";
@@ -43,6 +48,12 @@ LoadedModel MakeModel()
     model.bbox = {-3, 0, 0, 5, 8, 7};
     model.facesWithoutMesh = 3;
     model.failedParts = {u8"坏零件"};
+    model.nodes = {{u8"总装", -1, -1, -1, 1},
+                   {u8"左侧", 0, -1, -1, 1},
+                   {u8"底板", 1, 0, 0, 1},
+                   {"", 0, -1, -1, 1},
+                   {u8"销钉", 3, 1, 0, 1},
+                   {u8"底板", 0, 0, 1, 2}};
     return model;
 }
 
@@ -53,17 +64,26 @@ bool SameFaces(const std::vector<MeshFaceRange>& a, const std::vector<MeshFaceRa
     });
 }
 
+bool SameNodes(const std::vector<AssemblyNode>& a, const std::vector<AssemblyNode>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) {
+        return x.name == y.name && x.parent == y.parent && x.part == y.part
+               && x.instance == y.instance && x.occurrence == y.occurrence;
+    });
+}
+
 bool SameModel(const LoadedModel& a, const LoadedModel& b)
 {
     const auto samePart = [](const ModelPart& p, const ModelPart& q) {
         return p.name == q.name && p.mesh.positions == q.mesh.positions
                && p.mesh.normals == q.mesh.normals && p.mesh.indices == q.mesh.indices
                && SameFaces(p.mesh.faces, q.mesh.faces) && p.bbox == q.bbox
-               && p.instances == q.instances;
+               && p.instances == q.instances && p.faceColors == q.faceColors
+               && p.instanceColors == q.instanceColors;
     };
     return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(), samePart)
            && a.bbox == b.bbox && a.facesWithoutMesh == b.facesWithoutMesh
-           && a.failedParts == b.failedParts;
+           && a.failedParts == b.failedParts && SameNodes(a.nodes, b.nodes);
 }
 
 std::vector<char> ReadBytes(const std::filesystem::path& path)
@@ -87,6 +107,20 @@ bool IsRejected(const std::filesystem::path& path, const std::vector<char>& byte
         return false;
     }
     return true;
+}
+
+// 写 model 应抛出 std::logic_error，而且不留下文件
+bool IsNotWritten(const std::filesystem::path& path, const LoadedModel& model, const char* title)
+{
+    try {
+        WriteModelCache(model, path);
+    } catch (const std::logic_error&) {
+        if (!std::filesystem::exists(path)) {
+            return true;
+        }
+    }
+    std::printf("错误：%s的模型被写成了缓存\n", title);
+    return false;
 }
 
 bool Check(const std::filesystem::path& directory)
@@ -127,11 +161,38 @@ bool Check(const std::filesystem::path& directory)
         return false;
     }
 
-    // 偏移 80 是长度表里第一个零件的顶点数，布局见 model_cache.cpp 开头
+    // 以下按固定偏移改，布局见 model_cache.cpp 开头：头部 80 字节，长度表里每个零件 28 字节、
+    // 每个失败零件 4 字节、每个节点 20 字节
+    const auto isRejectedWith = [&](std::size_t offset, std::uint32_t value, const char* title) {
+        bytes = original;
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+        return IsRejected(damagedFile, bytes, title);
+    };
+    constexpr std::size_t kLastNode = 80 + 2 * 28 + 4 + 5 * 20;
+    if (!isRejectedWith(80 + 4, 0xFFFFFFFF, "顶点数巨大")
+        || !isRejectedWith(kLastNode + 12, 2, "叶子指向不存在的实例")
+        || !isRejectedWith(kLastNode + 4, 1, "子树不连续")) {
+        return false;
+    }
+    // 第一个零件有 3 个面、2 个实例。面颜色数改成 2、实例颜色数改成 3，文件大小不变，只有个数的核对能发现
     bytes = original;
-    const std::uint32_t huge = 0xFFFFFFFF;
-    std::memcpy(bytes.data() + 80, &huge, sizeof(huge));
-    return IsRejected(damagedFile, bytes, "顶点数巨大");
+    const std::uint32_t faceColorCount = 2;
+    const std::uint32_t instanceColorCount = 3;
+    std::memcpy(bytes.data() + 80 + 20, &faceColorCount, sizeof(faceColorCount));
+    std::memcpy(bytes.data() + 80 + 24, &instanceColorCount, sizeof(instanceColorCount));
+    if (!IsRejected(damagedFile, bytes, "颜色个数与面数、实例数不符")) {
+        return false;
+    }
+
+    const std::filesystem::path unwrittenFile = cacheFile.parent_path() / "unwritten.stepcache";
+    LoadedModel invalid = model;
+    invalid.nodes[5].parent = 1;
+    if (!IsNotWritten(unwrittenFile, invalid, "子树不连续")) {
+        return false;
+    }
+    invalid = model;
+    invalid.parts[0].faceColors.pop_back();
+    return IsNotWritten(unwrittenFile, invalid, "面颜色少一个");
 }
 
 } // namespace

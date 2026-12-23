@@ -22,6 +22,10 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged) // grid、list
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged) // name、time、size
     Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY sortChanged)
+    Q_PROPERTY(bool assemblyPanelVisible READ assemblyPanelVisible WRITE setAssemblyPanelVisible NOTIFY
+                   assemblyPanelVisibleChanged)
+    // 按文件里的颜色显示；为 false 时按零件区分
+    Q_PROPERTY(bool fileColorsShown READ fileColorsShown WRITE setFileColorsShown NOTIFY fileColorsShownChanged)
     // 本次运行实际使用的数据目录
     Q_PROPERTY(QString dataDirectory READ dataDirectory CONSTANT)
     // 重启后使用的数据目录。可以赋路径或 file: 地址；空字符串表示默认位置，重启时再确定
@@ -46,6 +50,10 @@ public:
     void setSortKey(const QString& sortKey);
     bool sortDescending() const { return m_sortDescending; }
     void setSortDescending(bool descending);
+    bool assemblyPanelVisible() const { return m_assemblyPanelVisible; }
+    void setAssemblyPanelVisible(bool visible);
+    bool fileColorsShown() const { return m_fileColorsShown; }
+    void setFileColorsShown(bool shown);
     QString dataDirectory() const { return m_dataDirectory; }
     QString nextDataDirectory() const { return m_nextDataDirectory; }
     void setNextDataDirectory(const QString& directory);
@@ -57,6 +65,8 @@ signals:
     void accentChanged();
     void viewModeChanged();
     void sortChanged();
+    void assemblyPanelVisibleChanged();
+    void fileColorsShownChanged();
     void nextDataDirectoryChanged();
 
 private:
@@ -69,6 +79,8 @@ private:
     QString m_viewMode;
     QString m_sortKey;
     bool m_sortDescending = false;
+    bool m_assemblyPanelVisible = true;
+    bool m_fileColorsShown = true;
     QString m_dataDirectory;
     QString m_nextDataDirectory;
 };

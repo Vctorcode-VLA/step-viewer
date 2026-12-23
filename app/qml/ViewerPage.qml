@@ -1,8 +1,9 @@
-// 查看页：返回和文件信息、三维视图和浮在上面的控件、视图的键盘操作
+// 查看页：返回和文件信息、装配树、三维视图和浮在上面的控件、右键菜单、键盘操作
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQml.Models
+import QtQuick.Controls.Basic
 import StepViewer
 
 Item {
@@ -14,6 +15,11 @@ Item {
     property string fileName
     property bool leaving: false // 正在等读入取消完
     readonly property bool isLoading: document.state === StepDocument.Loading
+    readonly property bool panelShown: AppSettings.assemblyPanelVisible && assemblyTree.instanceCount > 0
+    readonly property bool popupOpen: contextMenu.visible || hud.menuOpen
+    // 选择、隐藏的键盘操作是否有效
+    readonly property bool canEditSelection: visible && document.hasModel && !popupOpen
+                                             && !assemblyPanel.searchEditing
     signal backRequested()
 
     // 读入中要等它停下才能回到文件库
@@ -39,6 +45,30 @@ Item {
         return text
     }
 
+    // 开在 item 里的 (x, y) 处。条目在打开时定下来，关闭过程中不再变
+    function showContextMenu(item, x, y, forBlankArea) {
+        contextMenu.forBlankArea = forBlankArea
+        contextMenu.allHidden = assemblyTree.selectionAllHidden
+        const position = item.mapToItem(page, x, y)
+        contextMenu.popup(page, position.x, position.y)
+    }
+
+    // 浮层下面垫一层：点在浮层的空白处不能穿到视图上去取消选择或弹出菜单。中键和滚轮照常穿过
+    component PointerShield: MouseArea {
+        anchors.fill: parent
+        z: -1
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        hoverEnabled: true
+    }
+
+    // 按 shown 决定是否出现；不出现的条目不占高度
+    component ContextEntry: MenuEntry {
+        property bool shown: true
+        visible: shown
+        enabled: shown // 否则键盘上下移动时会停在看不见的条目上
+        height: shown ? implicitHeight : 0
+    }
+
     Connections {
         target: page.document
         function onChanged() {
@@ -47,6 +77,12 @@ Item {
                 page.backRequested()
             }
         }
+    }
+
+    AssemblyTree {
+        id: assemblyTree
+        document: page.document
+        useFileColors: AppSettings.fileColorsShown
     }
 
     Rectangle {
@@ -80,9 +116,18 @@ Item {
             height: Theme.separatorHeight
             color: Theme.border
         }
+        IconButton {
+            id: panelButton
+            anchors { left: divider.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            iconName: "panel"
+            enabled: assemblyTree.instanceCount > 0
+            engaged: page.panelShown
+            tip: "装配树（F9）"
+            onClicked: AppSettings.assemblyPanelVisible = !AppSettings.assemblyPanelVisible
+        }
         AppText {
             id: nameText
-            anchors { left: divider.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            anchors { left: panelButton.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
             width: Math.min(implicitWidth, parent.width - x - Theme.space20)
             text: page.fileName
             elide: Text.ElideMiddle
@@ -109,8 +154,23 @@ Item {
         }
     }
 
+    AssemblyPanel {
+        id: assemblyPanel
+        anchors { left: parent.left; top: toolbar.bottom; bottom: parent.bottom }
+        width: Theme.assemblyPanelWidth
+        visible: page.panelShown
+        assembly: assemblyTree
+        onInteracted: page.forceActiveFocus() // 搜索框因此失去焦点
+        onMenuRequested: (item, x, y) => page.showContextMenu(item, x, y, false)
+    }
+
     Item {
-        anchors { left: parent.left; right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+        anchors {
+            left: page.panelShown ? assemblyPanel.right : parent.left
+            right: parent.right
+            top: toolbar.bottom
+            bottom: parent.bottom
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -125,18 +185,40 @@ Item {
             id: modelView
             anchors.fill: parent
             document: page.document
+            assembly: assemblyTree
+            highlightColor: Theme.accent
+            useFileColors: AppSettings.fileColorsShown
             onModelDisplayed: {
                 const target = page.library.thumbnailTarget(page.fileId)
                 if (target)
                     saveThumbnail(target)
             }
             onThumbnailSaved: pngFile => page.library.thumbnailSaved(pngFile)
+            onContextMenuRequested: (position, node) => {
+                if (node < 0)
+                    assemblyTree.clearSelection()
+                else if (!assemblyTree.isSelected(node))
+                    assemblyTree.select(node, false)
+                page.showContextMenu(modelView, position.x, position.y, node < 0)
+            }
         }
 
         ViewHud {
+            id: hud
             anchors { top: parent.top; topMargin: Theme.hudTop; horizontalCenter: parent.horizontalCenter }
             visible: page.document.hasModel
             viewport: modelView
+
+            PointerShield {}
+        }
+
+        IsolateBar {
+            anchors { top: hud.bottom; topMargin: Theme.space10; horizontalCenter: parent.horizontalCenter }
+            visible: assemblyTree.isolating
+            label: assemblyTree.isolateLabel
+            onExitRequested: assemblyTree.exitIsolate()
+
+            PointerShield {}
         }
 
         LoadingCard {
@@ -145,6 +227,8 @@ Item {
             visible: page.isLoading
             document: page.document
             onCancelRequested: page.leave()
+
+            PointerShield {}
         }
 
         MessageBanner {
@@ -156,6 +240,60 @@ Item {
                 page.document.clearError()
                 page.library.clearError()
             }
+
+            PointerShield {}
+        }
+    }
+
+    // 树上和模型上共用的右键菜单
+    PopupMenu {
+        id: contextMenu
+
+        property bool forBlankArea: false  // 模型旁的空白处
+        property bool allHidden: false // 选中的全部已隐藏
+
+        ContextEntry {
+            shown: !contextMenu.forBlankArea && !contextMenu.allHidden
+            text: "隐藏"
+            iconName: "eye-off"
+            keyHint: "Tab"
+            onTriggered: assemblyTree.setSelectionHidden(true)
+        }
+        ContextEntry {
+            shown: !contextMenu.forBlankArea && contextMenu.allHidden
+            text: "显示"
+            iconName: "eye"
+            keyHint: "Shift+Tab"
+            onTriggered: assemblyTree.setSelectionHidden(false)
+        }
+        ContextEntry {
+            shown: !contextMenu.forBlankArea
+            text: "孤立"
+            iconName: "isolate"
+            onTriggered: assemblyTree.isolateSelection()
+        }
+        ContextEntry {
+            shown: !contextMenu.forBlankArea && !contextMenu.allHidden
+            text: "缩放到所选"
+            iconName: "zoom-sel"
+            onTriggered: modelView.zoomToSelection()
+        }
+        MenuRule {
+            visible: !contextMenu.forBlankArea
+            height: contextMenu.forBlankArea ? 0 : implicitHeight
+        }
+        ContextEntry {
+            text: "显示全部"
+            iconName: "eye"
+            enabled: assemblyTree.hiddenCount > 0
+            onTriggered: assemblyTree.showAll()
+        }
+        ContextEntry {
+            shown: contextMenu.forBlankArea
+            text: "适合窗口"
+            iconName: "fit"
+            keyHint: "F"
+            onTriggered: modelView.fitToView()
         }
     }
 
@@ -190,8 +328,37 @@ Item {
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.keys
-            enabled: page.visible && page.document.hasModel
+            enabled: page.visible && page.document.hasModel && !assemblyPanel.searchEditing
             onActivated: modelData.run()
         }
+    }
+
+    Shortcut {
+        sequence: "F9"
+        enabled: page.visible && page.document.hasModel
+        onActivated: AppSettings.assemblyPanelVisible = !AppSettings.assemblyPanelVisible
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: page.visible && page.document.hasModel
+        onActivated: {
+            AppSettings.assemblyPanelVisible = true
+            assemblyPanel.focusSearch()
+        }
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: page.canEditSelection
+        onActivated: assemblyTree.clearSelection()
+    }
+    Shortcut {
+        sequence: "Tab"
+        enabled: page.canEditSelection && modelView.cursorInView
+        onActivated: modelView.hideUnderCursor()
+    }
+    Shortcut {
+        sequences: ["Shift+Tab", "Shift+Backtab"]
+        enabled: page.canEditSelection && modelView.cursorInView
+        onActivated: modelView.showUnderCursor()
     }
 }

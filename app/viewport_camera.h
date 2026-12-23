@@ -1,6 +1,8 @@
 // 三维视图的相机：正交投影，绕模型中心自由旋转。不依赖界面类，屏幕坐标以左上角为原点、Y 向下。
 #pragma once
 
+#include <array>
+
 #include <QMatrix4x4>
 #include <QPointF>
 #include <QQuaternion>
@@ -9,6 +11,11 @@
 
 // 坐标约定与 SolidWorks 相同：Y 轴朝上，前视从 +Z 看向 -Z
 enum class StandardView { Front, Back, Left, Right, Top, Bottom, Isometric };
+
+struct ViewRay {
+    std::array<double, 3> origin = {};
+    std::array<double, 3> direction = {}; // 长度约为 1
+};
 
 class ViewportCamera {
 public:
@@ -20,6 +27,8 @@ public:
 
     void setStandardView(StandardView view); // 只改朝向，之后要调用 fitToView()
     void fitToView(); // 朝向不变
+    // 让给定的包围盒居中并充满视图。朝向、旋转中心和缩放的上下限都不变
+    void fitToBounds(const QVector3D& minimum, const QVector3D& maximum);
 
     // 旋转都绕模型中心，它在屏幕上的位置不变
     void rotate(const QPointF& pixelDelta); // 拖过视图短边的长度等于转 180 度
@@ -30,11 +39,15 @@ public:
     void zoomAt(const QPointF& anchor, float factor);
 
     QPointF viewportCenter() const;
+    // 屏幕上的一点对应的视线，起点在整个模型之前。与 setSceneBounds() 同一个坐标系
+    ViewRay rayThrough(const QPointF& position) const;
     QMatrix4x4 viewMatrix() const;
     QMatrix4x4 projectionMatrix() const; // OpenGL 约定，用于绘制时要先乘 QRhi::clipSpaceCorrMatrix()
 
 private:
     float worldPerPixel() const;
+    // 当前朝向下，恰好容下半边长为 halfExtent 的包围盒的视图高度
+    float heightToContain(const QVector3D& halfExtent) const;
     // 视图平面内的像素位移换算成世界位移
     QVector3D pixelsToWorld(const QPointF& pixels) const;
 

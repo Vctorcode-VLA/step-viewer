@@ -13,4 +13,4 @@ std::vector<std::vector<std::size_t>> GroupPartsBySharedShapes(
     const std::vector<SourcePart>& parts);
 
 // 结果与线程数无关。返回或抛出异常前，所有工作线程都已结束，各零件的形状上不残留网格。
-LoadedModel ProcessParts(const std::vector<SourcePart>& parts, const LoadOptions& options);
+LoadedModel ProcessParts(const SourceModel& source, const LoadOptions& options);

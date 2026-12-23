@@ -88,7 +88,10 @@ Item {
 
         SearchBox {
             id: search
-            library: root.library
+            value: root.library.searchText
+            placeholderText: "搜索文件名"
+            keyHint: "Ctrl+F"
+            onValueEdited: text => root.library.searchText = text
         }
 
         ActionButton {

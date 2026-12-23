@@ -40,6 +40,8 @@ QtObject {
         return dark ? preset.dark : preset.light
     }
     readonly property color accentTreeSelected: Qt.alpha(accent, 0.13)
+    readonly property color accentMatch: Qt.alpha(accent, 0.26) // 搜索匹配的字的底色
+    readonly property color chipBorder: Qt.alpha(text, 0.25)
     readonly property color accentRowSelected: Qt.alpha(accent, 0.11)
     readonly property color accentCardSelected: Qt.alpha(accent, 0.09)
     readonly property color accentFocusRing: Qt.alpha(accent, 0.22)
@@ -154,6 +156,22 @@ QtObject {
     readonly property int pickerMaxHeight: 260
     readonly property int accentDot: 18
     readonly property int accentDotRing: 26
+
+    // ------------------------------------------------------------ 装配树
+    readonly property int assemblyPanelWidth: 280
+    readonly property int assemblyRowHeight: 28
+    readonly property int assemblyIndent: 16
+    readonly property int assemblyIconSize: 16
+    readonly property int chipSize: 12
+    readonly property int chipRadius: 3
+    readonly property real chipHiddenOpacity: 0.3
+    readonly property int matchRadius: 2
+    readonly property int panelFooterHeight: 40
+    readonly property int emptyMatchPadding: 28
+    readonly property int smallButtonHeight: 26
+    readonly property int smallButtonPadding: 10 // 效果图的 9 加 1 像素边框
+    readonly property int isolateLabelMaxWidth: 260
+    readonly property int tooltipDelay: 600
 
     readonly property int hudTop: 14
     readonly property int loadingWidth: 440

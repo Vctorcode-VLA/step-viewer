@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <fstream>
 #include <istream>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include <TDocStd_Document.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 
+#include "core/assembly_nodes.h"
 #include "core/assembly_parts.h"
 #include "core/load_cancel.h"
 
@@ -81,14 +83,14 @@ private:
     const LoadOptions& options_;
 };
 
-// 读取方式与 stepbench 的 whole 模式一致
+// 读取方式与 stepbench 的 whole 模式一致，颜色除外
 occ::handle<TDocStd_Document> ReadDocument(const std::filesystem::path& stepFile,
                                            const LoadOptions& options)
 {
     const occ::handle<TDocStd_Document> document = new TDocStd_Document("MDTV-XCAF");
     STEPCAFControl_Reader reader;
     reader.SetNameMode(true);
-    reader.SetColorMode(false);
+    reader.SetColorMode(true);
     reader.SetLayerMode(false);
     reader.SetPropsMode(false);
     reader.SetMetaMode(false);
@@ -129,23 +131,31 @@ occ::handle<TDocStd_Document> ReadDocument(const std::filesystem::path& stepFile
 
 } // namespace
 
-std::vector<SourcePart> ReadSourceParts(const std::filesystem::path& stepFile,
-                                        const LoadOptions& options)
+SourceModel ReadSourceParts(const std::filesystem::path& stepFile, const LoadOptions& options)
 {
     const occ::handle<TDocStd_Document> document = ReadDocument(stepFile, options);
-    std::vector<AssemblyPart> assemblyParts = CollectAssemblyParts(document);
-    if (assemblyParts.empty()) {
+    AssemblyContents assembly = CollectAssembly(document);
+    if (assembly.parts.empty()) {
         throw std::runtime_error("文件中没有可转换的产品");
     }
 
-    std::vector<SourcePart> parts;
-    for (AssemblyPart& source : assemblyParts) {
+    SourceModel model;
+    std::vector<std::int32_t> newPartIndex;
+    for (AssemblyPart& source : assembly.parts) {
         TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(source.label);
         if (!HasFaces(shape)) {
+            newPartIndex.push_back(-1);
             continue; // 只含草图或参考几何，没有可显示的内容，不算失败
         }
         MoveOwnLocationToInstances(shape, source.instances);
-        parts.push_back({std::move(source.name), shape, std::move(source.instances)});
+        newPartIndex.push_back(static_cast<std::int32_t>(model.parts.size()));
+        model.parts.push_back({std::move(source.name),
+                               shape,
+                               std::move(source.instances),
+                               std::move(source.faceColors),
+                               std::move(source.instanceColors)});
     }
-    return parts;
+    model.nodes = std::move(assembly.nodes);
+    RemapNodeParts(model.nodes, newPartIndex);
+    return model;
 }

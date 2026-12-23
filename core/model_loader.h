@@ -12,12 +12,26 @@
 
 #include "core/mesh_data.h"
 
+using ColorBytes = std::array<std::uint8_t, 4>; // sRGB 的红、绿、蓝，是否有颜色（255 或 0）
+
 struct ModelPart {
     std::string name;                // UTF-8，可能为空
     MeshData mesh;                   // 中等一级，零件自身坐标系
     std::array<double, 6> bbox = {}; // 零件自身坐标系，xmin ymin zmin xmax ymax zmax
     // 各实例从零件自身坐标系到世界坐标系的 3x4 矩阵，行主序，第 4 列是平移
     std::vector<std::array<double, 12>> instances;
+    // 各面自己的颜色，与 mesh.faces 一一对应；整个零件没有任何面带颜色时为空
+    std::vector<ColorBytes> faceColors;
+    // 各实例整体的颜色，与 instances 一一对应；所有实例都没有时为空。面有自己的颜色时以面的为准
+    std::vector<ColorBytes> instanceColors;
+};
+
+struct AssemblyNode {
+    std::string name;             // 产品名称，UTF-8，可能为空
+    std::int32_t parent = -1;     // nodes 里的序号；-1 表示顶层
+    std::int32_t part = -1;       // 零件实例：parts 的序号；子装配为 -1
+    std::int32_t instance = -1;   // 零件实例：该零件 instances 的序号；子装配为 -1
+    std::uint32_t occurrence = 1; // 同一个父节点下第几个相同的零件或子装配，从 1 起，可能有空号
 };
 
 struct LoadedModel {
@@ -26,6 +40,13 @@ struct LoadedModel {
     std::array<double, 6> bbox = {};
     std::uint64_t facesWithoutMesh = 0; // parts 里没有划出网格的面的总数，不含小到看不见的面，不乘实例数
     std::vector<std::string> failedParts; // 有面但一个三角形都没有划出来的零件名称，UTF-8
+    // 装配树，先序排列。下面几条界面都会依赖，读写缓存时逐条核对：
+    // 1. 节点 i 的 parent 是 -1、i-1，或 i-1 的某一级上级（所以每棵子树是一段连续的区间）；
+    // 2. parent 指向的节点是子装配（part 为 -1）；
+    // 3. 子装配的 part 和 instance 都是 -1；叶子的 part、instance 在范围内；
+    // 4. 每个 parts[i].instances[j] 恰好对应一个叶子，同一个零件的各叶子按 j 递增出现；
+    // 5. 每个子装配下面至少有一个零件实例。
+    std::vector<AssemblyNode> nodes;
 };
 
 enum class LoadStage { ReadFile, Transfer, ProcessParts };

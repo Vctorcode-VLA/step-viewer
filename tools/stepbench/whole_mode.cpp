@@ -67,7 +67,8 @@ void RunWholeMode(const std::string& stepFile,
         // 离开作用域时释放实体模型和转换映射，只留下文档里的几何，这也是常规用法
     }
 
-    for (const AssemblyPart& part : CollectAssemblyParts(document)) {
+    const AssemblyContents assembly = CollectAssembly(document);
+    for (const AssemblyPart& part : assembly.parts) {
         const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part.label);
         if (!shape.IsNull() && failedShapes.count(shape.TShape().get()) > 0) {
             continue;

@@ -10,16 +10,23 @@ add_test(NAME model_loader_matches_stepbench
         -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/model_loader
         -P ${CMAKE_CURRENT_SOURCE_DIR}/check_model_counts.cmake)
 
-# 读入接口的多线程、取消和共享归组。compare 和 cancel 也可以对别的文件手工运行
+# 读入接口的多线程、取消、共享归组、装配层级和颜色。compare 和 cancel 也可以对别的文件手工运行
 add_executable(check_model_loading check_model_loading.cpp)
 target_link_libraries(check_model_loading PRIVATE
-    step_core tools_common TKTopAlgo TKBRep TKG3d TKMath TKernel)
+    step_core tools_common
+    TKDESTEP TKXCAF TKLCAF TKCDF TKXSBase
+    TKPrim TKTopAlgo TKGeomAlgo TKGeomBase TKBRep TKG3d TKG2d TKMath TKernel)
 
 set(small_assembly ${CMAKE_CURRENT_SOURCE_DIR}/samples/small_assembly.step)
 add_test(NAME model_loader_thread_counts_agree
     COMMAND check_model_loading compare ${small_assembly} 2 1 4)
 add_test(NAME model_loader_cancels COMMAND check_model_loading cancel ${small_assembly} 4)
 add_test(NAME model_loader_groups_shared_shapes COMMAND check_model_loading grouping)
+add_test(NAME model_loader_builds_hierarchy
+    COMMAND check_model_loading hierarchy ${small_assembly})
+add_test(NAME assembly_nodes_follow_removed_parts COMMAND check_model_loading node-removal)
+add_test(NAME model_loader_resolves_colors
+    COMMAND check_model_loading colors ${CMAKE_CURRENT_BINARY_DIR}/colored_assembly.step)
 
 # 缓存文件的读写，不需要 STEP 文件
 add_executable(check_model_cache check_model_cache.cpp)
@@ -27,6 +34,18 @@ target_link_libraries(check_model_cache PRIVATE step_core tools_common)
 
 add_test(NAME model_cache_round_trip
     COMMAND check_model_cache ${CMAKE_CURRENT_BINARY_DIR}/model_cache)
+
+# 点选的射线求交，不需要 STEP 文件
+add_executable(check_model_picking check_model_picking.cpp)
+target_link_libraries(check_model_picking PRIVATE step_core tools_common)
+
+add_test(NAME model_picking COMMAND check_model_picking)
+
+# 装配树的选择、隐藏和孤立，不需要 STEP 文件，也不依赖 Qt
+add_executable(check_assembly_state check_assembly_state.cpp ${PROJECT_SOURCE_DIR}/app/assembly_state.cpp)
+target_link_libraries(check_assembly_state PRIVATE step_core tools_common)
+
+add_test(NAME assembly_state COMMAND check_assembly_state)
 
 # 文件库。依赖 Qt 的动态库，所以不链接带 -static 的 tools_common
 add_executable(check_file_library check_file_library.cpp)

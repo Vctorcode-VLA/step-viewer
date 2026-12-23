@@ -158,8 +158,11 @@ std::shared_ptr<const LoadedModel> LoadFile(const QString& file, const LibraryPa
         progress.report(StepText(LoadStage::ProcessParts), kUnknownProgress);
         try {
             WriteModelCache(*model, cacheFile);
-        } catch (...) {
+        } catch (const std::exception& error) {
             // 模型已经读好，存不下来（例如磁盘已满）只是下次还要重新解析
+            qWarning("模型缓存没有写成：%s", error.what());
+        } catch (...) {
+            qWarning("模型缓存没有写成");
         }
     }
     return model;

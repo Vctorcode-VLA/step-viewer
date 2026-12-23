@@ -14,6 +14,7 @@ Button {
                                           : isFilled ? Theme.accentText
                                           : kind === "ghost" ? ghostColor : Theme.text
     property color ghostColor: Theme.text2
+    property int fontSize: Theme.fontBody
 
     implicitWidth: implicitContentWidth + leftPadding + rightPadding
     implicitHeight: Theme.controlHeight
@@ -38,6 +39,7 @@ Button {
             anchors.verticalCenter: parent.verticalCenter
             text: control.text
             color: control.contentColor
+            font.pixelSize: control.fontSize
             font.weight: control.isFilled ? Font.DemiBold : Font.Normal
         }
         AppIcon {

@@ -9,11 +9,12 @@
 
 // 缓存格式号。文件布局改变、划网格的参数或算法改变会使结果不同时，或升级 OpenCASCADE 时，
 // 要提高它，否则用户看到的仍是旧缓存里的结果。
-constexpr std::uint32_t kModelCacheFormat = 1;
+constexpr std::uint32_t kModelCacheFormat = 2;
 
 // 把读入结果写成一个缓存文件，目录不存在时建好。先写到同目录的临时文件，写完再改名，
 // 所以不会留下半个文件。写不了时抛出 std::runtime_error；
-// model 各数组的长度不自洽（例如法向比位置短）时抛出 std::logic_error。
+// model 自相矛盾（例如法向比位置短，或 nodes 不满足 LoadedModel 注释里的几条）时抛出 std::logic_error，
+// 什么都不写。
 void WriteModelCache(const LoadedModel& model, const std::filesystem::path& cacheFile);
 
 // 读缓存。文件不存在、格式号不符、内容不完整或自相矛盾时返回空，不抛出异常（内存不足除外）。

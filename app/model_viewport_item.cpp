@@ -2,11 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <vector>
 
+#include <QGuiApplication>
+#include <QHoverEvent>
 #include <QImage>
 #include <QLineF>
 #include <QMouseEvent>
 #include <QSaveFile>
+#include <QStyleHints>
 #include <QTouchEvent>
 #include <QWheelEvent>
 
@@ -66,8 +71,9 @@ ModelViewportItem::ModelViewportItem(QQuickItem* parent) : QQuickRhiItem(parent)
 {
     setSampleCount(4);
     setAlphaBlending(true); // 背景透明，见 ModelRenderer
-    // 左键和右键留给以后的选择和菜单
-    setAcceptedMouseButtons(Qt::MiddleButton);
+    // 中键操作视图，左键选择，右键开菜单
+    setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
+    setAcceptHoverEvents(true);
     setAcceptTouchEvents(true);
 }
 
@@ -85,6 +91,40 @@ void ModelViewportItem::setDocument(StepDocument* document)
     }
     showDocumentModel();
     emit documentChanged();
+}
+
+void ModelViewportItem::setAssembly(AssemblyTree* assembly)
+{
+    if (m_assembly == assembly) {
+        return;
+    }
+    if (m_assembly) {
+        disconnect(m_assembly, nullptr, this, nullptr);
+    }
+    m_assembly = assembly;
+    if (m_assembly) {
+        connect(m_assembly, &AssemblyTree::displayChanged, this, &ModelViewportItem::update);
+    }
+    update();
+    emit assemblyChanged();
+}
+
+void ModelViewportItem::setHighlightColor(const QColor& color)
+{
+    if (m_highlightColor != color) {
+        m_highlightColor = color;
+        update();
+        emit highlightColorChanged();
+    }
+}
+
+void ModelViewportItem::setUseFileColors(bool use)
+{
+    if (m_useFileColors != use) {
+        m_useFileColors = use;
+        update();
+        emit useFileColorsChanged();
+    }
 }
 
 void ModelViewportItem::setRenderError(const QString& error)
@@ -125,6 +165,64 @@ void ModelViewportItem::panViewByStep(int right, int up)
 void ModelViewportItem::zoomViewByStep(int steps)
 {
     m_camera.zoomAt(m_camera.viewportCenter(), std::pow(kZoomPerStep, float(steps)));
+    update();
+}
+
+void ModelViewportItem::hideUnderCursor()
+{
+    if (!m_cursorInView) {
+        return;
+    }
+    if (const std::optional<PickHit> hit = pickAt(m_cursorPosition, false)) {
+        m_assembly->setInstanceHidden(hit->part, hit->instance, true);
+    }
+}
+
+void ModelViewportItem::showUnderCursor()
+{
+    if (!m_cursorInView) {
+        return;
+    }
+    if (const std::optional<PickHit> hit = pickAt(m_cursorPosition, true)) {
+        m_assembly->setInstanceHidden(hit->part, hit->instance, false);
+    }
+}
+
+void ModelViewportItem::zoomToSelection()
+{
+    const std::shared_ptr<const InstanceDisplay> display = instanceDisplay();
+    if (!m_model || !display || display->model != m_model) {
+        return;
+    }
+    constexpr double kInfinity = std::numeric_limits<double>::infinity();
+    std::array<double, 3> minimum = {kInfinity, kInfinity, kInfinity};
+    std::array<double, 3> maximum = {-kInfinity, -kInfinity, -kInfinity};
+    std::size_t index = 0;
+    for (const ModelPart& part : m_model->parts) {
+        const std::array<double, 6>& b = part.bbox;
+        for (const std::array<double, 12>& m : part.instances) {
+            if (display->flags[index++] != InstanceSelected) { // 没有选中，或者选中但隐藏
+                continue;
+            }
+            for (int corner = 0; corner < 8; ++corner) {
+                const double x = b[corner & 1 ? 3 : 0];
+                const double y = b[corner & 2 ? 4 : 1];
+                const double z = b[corner & 4 ? 5 : 2];
+                for (int axis = 0; axis < 3; ++axis) {
+                    const double* row = &m[axis * 4];
+                    const double value =
+                        row[0] * x + row[1] * y + row[2] * z + row[3] - m_sceneOrigin[axis];
+                    minimum[axis] = std::min(minimum[axis], value);
+                    maximum[axis] = std::max(maximum[axis], value);
+                }
+            }
+        }
+    }
+    if (minimum[0] > maximum[0]) {
+        return;
+    }
+    m_camera.fitToBounds(QVector3D(float(minimum[0]), float(minimum[1]), float(minimum[2])),
+                         QVector3D(float(maximum[0]), float(maximum[1]), float(maximum[2])));
     update();
 }
 
@@ -182,15 +280,57 @@ void ModelViewportItem::geometryChange(const QRectF& newGeometry, const QRectF& 
     update();
 }
 
+void ModelViewportItem::setCursorInView(bool isInside)
+{
+    if (m_cursorInView != isInside) {
+        m_cursorInView = isInside;
+        emit cursorInViewChanged();
+    }
+}
+
+std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool amongHidden) const
+{
+    const std::shared_ptr<const InstanceDisplay> display = instanceDisplay();
+    if (!m_model || !display || display->model != m_model) {
+        return std::nullopt;
+    }
+    std::vector<std::size_t> firstInstances; // 各零件的第一个实例在 flags 里的序号
+    firstInstances.reserve(m_model->parts.size());
+    std::size_t instanceCount = 0;
+    for (const ModelPart& part : m_model->parts) {
+        firstInstances.push_back(instanceCount);
+        instanceCount += part.instances.size();
+    }
+    ViewRay ray = m_camera.rayThrough(position);
+    for (int axis = 0; axis < 3; ++axis) {
+        ray.origin[axis] += m_sceneOrigin[axis]; // 场景坐标换回世界坐标
+    }
+    return PickInstance(*m_model, ray.origin, ray.direction, [&](std::size_t part, std::size_t instance) {
+        const bool isHidden = display->flags[firstInstances[part] + instance] & InstanceHidden;
+        return isHidden == amongHidden;
+    });
+}
+
 void ModelViewportItem::mousePressEvent(QMouseEvent* event)
 {
-    m_lastMousePosition = event->position();
+    forceActiveFocus(Qt::MouseFocusReason); // 搜索框因此失去焦点
+    m_cursorPosition = event->position();
+    m_pressPosition = event->position();
+    // 按着一个键又按下另一个，就不再是单击
+    m_clickButton = event->buttons() == event->button() ? event->button() : Qt::NoButton;
+    if (event->button() == Qt::MiddleButton) {
+        m_lastMousePosition = event->position();
+    }
     event->accept();
 }
 
 void ModelViewportItem::mouseMoveEvent(QMouseEvent* event)
 {
     const QPointF position = event->position();
+    m_cursorPosition = position;
+    if (!(event->buttons() & Qt::MiddleButton)) {
+        return;
+    }
     const QPointF delta = position - m_lastMousePosition;
     // 每次都看当前的修饰键，拖动途中按下或松开也能切换
     if (event->modifiers() & Qt::ControlModifier) {
@@ -209,9 +349,53 @@ void ModelViewportItem::mouseMoveEvent(QMouseEvent* event)
 
 void ModelViewportItem::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    m_lastMousePosition = event->position(); // 不松开接着拖动时从这里算起
-    fitToView();
+    // 当作又一次按下：左右键连续单击时第二次也要算，中键不松开接着拖动时从这里算起
+    mousePressEvent(event);
+    if (event->button() == Qt::MiddleButton) {
+        fitToView();
+    }
+}
+
+void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
+{
     event->accept();
+    if (event->button() != m_clickButton) {
+        return;
+    }
+    m_clickButton = Qt::NoButton;
+    const qreal moved = QLineF(m_pressPosition, event->position()).length();
+    if (!m_model || moved > QGuiApplication::styleHints()->startDragDistance()) {
+        return;
+    }
+    if (event->button() == Qt::LeftButton && m_assembly) {
+        const bool isToggle = event->modifiers() & Qt::ControlModifier;
+        if (const std::optional<PickHit> hit = pickAt(event->position(), false)) {
+            m_assembly->selectInstance(hit->part, hit->instance, isToggle);
+        } else if (!isToggle) {
+            m_assembly->clearSelection();
+        }
+    } else if (event->button() == Qt::RightButton) {
+        const std::optional<PickHit> hit = pickAt(event->position(), false);
+        emit contextMenuRequested(event->position(),
+                                  hit ? m_assembly->nodeForInstance(hit->part, hit->instance) : -1);
+    }
+}
+
+void ModelViewportItem::hoverEnterEvent(QHoverEvent* event)
+{
+    m_cursorPosition = event->position();
+    setCursorInView(true);
+}
+
+void ModelViewportItem::hoverMoveEvent(QHoverEvent* event)
+{
+    m_cursorPosition = event->position();
+    setCursorInView(true);
+}
+
+void ModelViewportItem::hoverLeaveEvent(QHoverEvent*)
+{
+    setCursorInView(false);
 }
 
 void ModelViewportItem::wheelEvent(QWheelEvent* event)

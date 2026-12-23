@@ -14,9 +14,14 @@ struct SourcePart {
     std::string name;   // UTF-8，可能为空
     TopoDS_Shape shape; // 至少有一个面，不带自身位置
     std::vector<TopLoc_Location> instances;
+    std::vector<ColorBytes> faceColors;     // 含义同 ModelPart，顺序是 TopExp_Explorer 遍历 shape 的面的顺序
+    std::vector<ColorBytes> instanceColors; // 含义同 ModelPart
 };
 
-// 按首次出现的顺序返回不重复的零件，不含没有面的。
+struct SourceModel {
+    std::vector<SourcePart> parts;   // 不重复的零件，按首次出现的顺序，不含没有面的
+    std::vector<AssemblyNode> nodes; // 含义同 LoadedModel::nodes，part 指向上面的 parts
+};
+
 // 失败和取消的情形与 LoadStepModel 相同，但几何内核的异常原样抛出。
-std::vector<SourcePart> ReadSourceParts(const std::filesystem::path& stepFile,
-                                        const LoadOptions& options);
+SourceModel ReadSourceParts(const std::filesystem::path& stepFile, const LoadOptions& options);
