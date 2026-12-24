@@ -60,7 +60,7 @@
 
 ## Git 与 GitHub
 
-- 远程仓库：`Vctorcode-VLA/step-viewer`，私有，主分支 `main`。
+- 远程仓库：`Vctorcode-VLA/step-viewer`，公开，主分支 `main`。提交的内容任何人都能看到。
 - 直接在 `main` 上开发。提交和推送都要先经用户确认，不自动进行。
 - STEP 文件一律不进仓库，避免误传图纸；只有 `tests/samples/` 下的小型公开样例例外。不用 `git add -f` 绕过 `.gitignore`。
 - 提交署名使用 `Vctorcode-VLA` 及其 GitHub 隐私邮箱，不使用这台电脑的全局署名。
