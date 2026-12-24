@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QColor>
@@ -17,6 +18,7 @@
 #include "app/model_viewport_item.h"
 #include "app/viewport_camera.h"
 #include "core/model_loader.h"
+#include "core/model_picking.h"
 
 class ModelRenderer : public QQuickRhiItemRenderer {
 protected:
@@ -33,16 +35,37 @@ private:
         std::uint32_t indexCount = 0;
         std::uint32_t firstInstance = 0;
         std::uint32_t instanceCount = 0;
+        ColorBytes dominantFaceColor = {}; // DominantFaceColor() 的结果
+        bool meshIsClosed = false;
     };
+    struct SceneBounds { // 场景坐标，已经外扩了一点
+        std::array<float, 3> minimum = {};
+        std::array<float, 3> maximum = {};
+    };
+    enum class SectionSide { Kept, Crossing, Removed };
 
     std::unique_ptr<QRhiBuffer> createBuffer(QRhiBuffer::Type type, QRhiBuffer::UsageFlags usage,
                                              std::size_t size);
     // 以下两个失败时返回 false，原因由 reportError 记录
     bool uploadModel(QRhiResourceUpdateBatch* updates);
-    bool createPipeline();
+    bool createPipelines();
+    std::unique_ptr<QRhiGraphicsPipeline> createPipeline(const QString& vertexShader,
+                                                         const QRhiVertexInputLayout& layout) const;
     void writeInstances(QRhiResourceUpdateBatch* updates); // 整个重写 m_instanceBuffer
+    void writeCapRectangle(QRhiResourceUpdateBatch* updates) const; // 剖切打开时才能调用
+    SceneBounds makeSceneBounds(const std::array<double, 6>& bbox,
+                                const std::array<double, 12>& toWorld) const;
     bool isHidden(std::uint32_t instance) const;
+    SectionSide sectionSide(std::uint32_t instance) const;
+    bool isSectionFacingViewer() const;
+    void setPartInput(QRhiCommandBuffer* cb, const PartBuffers& part) const;
+    void setInstance(QRhiCommandBuffer* cb, std::uint32_t instance) const;
+    void drawSurfaces(QRhiCommandBuffer* cb) const;
+    void drawCaps(QRhiCommandBuffer* cb) const; // 每个被切开的实例的截面
+    // 实例在屏幕上的范围，四周多留一点；完全在视图外时宽或高为 0
+    QRhiScissor screenBounds(std::uint32_t instance, const QMatrix4x4& viewProjection) const;
     void releaseModelBuffers();
+    void releasePipelines();
     void reportError(const QString& error) const; // 空字符串表示恢复正常
     void reportModelDisplayed() const;
 
@@ -58,11 +81,17 @@ private:
     QColor m_highlightColor;
     bool m_useFileColors = true;
     bool m_instancesNeedWrite = false;
+    std::optional<ClipPlane> m_sectionPlane; // 场景坐标；剖切关着时为空
 
     std::vector<PartBuffers> m_parts;
+    std::vector<SceneBounds> m_instanceBounds; // 与 InstanceDisplay::flags 同序
     std::unique_ptr<QRhiBuffer> m_cameraBuffer;
     std::unique_ptr<QRhiBuffer> m_instanceBuffer;
     std::uint32_t m_instanceStride = 0;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
-    std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
+    std::unique_ptr<QRhiBuffer> m_capRectangle; // 剖切面上的矩形，4 个顶点，场景坐标
+    // 三条一起创建、一起作废
+    std::unique_ptr<QRhiGraphicsPipeline> m_surfacePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_parityPipeline; // 只写模板：视线穿过表面的次数是奇数还是偶数
+    std::unique_ptr<QRhiGraphicsPipeline> m_capPipeline;    // 在模板不为 0 的地方画截面，并把模板清回 0
 };

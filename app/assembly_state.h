@@ -1,4 +1,4 @@
-// 装配树的状态：选中、隐藏和孤立。只用标准库，不含 Qt。
+// 装配树的状态：选中、隐藏和孤立，以及隐藏和孤立的撤回、重做。只用标准库，不含 Qt。
 // 节点指 LoadedModel::nodes 的序号。
 #pragma once
 
@@ -53,6 +53,12 @@ public:
     void isolateSelection(); // 没有选中时忽略
     void exitIsolate();
     void showAll(); // 全部显示并结束孤立
+    // 以上五个改变了某个实例的显示状态或是否在孤立时记一步，最多 100 步，换模型时清空。
+    // 撤回和重做只改隐藏和孤立，不动选中集合
+    bool canUndo() const { return !m_undoSteps.empty(); }
+    bool canRedo() const { return !m_redoSteps.empty(); }
+    void undo();
+    void redo();
     bool isIsolating() const { return m_isIsolating; }
     const std::string& isolateLabel() const { return m_isolateLabel; } // UTF-8，没有孤立时为空
 
@@ -63,6 +69,17 @@ public:
     const std::vector<std::uint8_t>& flags() const { return m_flags; } // 含义同 InstanceDisplay::flags
 
 private:
+    // 撤回和重做要恢复的内容
+    struct Snapshot {
+        std::vector<char> isHidden;
+        bool isIsolating = false;
+        std::vector<char> hiddenBeforeIsolate;
+        std::string isolateLabel;
+    };
+
+    Snapshot takeSnapshot() const;
+    void recordStep(Snapshot before); // 与 before 相比有变化时记一步
+    void restoreStep(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     bool isValid(int node) const { return node >= 0 && node < nodeCount(); }
     void refresh(); // 选中集合或 m_isHidden 变化后重算后面的派生数据
 
@@ -77,6 +94,8 @@ private:
     bool m_isIsolating = false;
     std::vector<char> m_hiddenBeforeIsolate; // 只在孤立时有意义
     std::string m_isolateLabel;
+    std::vector<Snapshot> m_undoSteps; // 最后一个是最近的
+    std::vector<Snapshot> m_redoSteps;
 
     // 由 refresh() 算出
     std::vector<char> m_isSelected; // 按节点

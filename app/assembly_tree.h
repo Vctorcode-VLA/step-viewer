@@ -72,6 +72,8 @@ class AssemblyTree : public QObject {
     Q_PROPERTY(bool selectionAllHidden READ selectionAllHidden NOTIFY stateChanged)
     Q_PROPERTY(bool isolating READ isolating NOTIFY stateChanged)
     Q_PROPERTY(QString isolateLabel READ isolateLabel NOTIFY stateChanged) // 没有孤立时为空
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY stateChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY stateChanged)
 
 public:
     explicit AssemblyTree(QObject* parent = nullptr);
@@ -91,6 +93,8 @@ public:
     bool selectionAllHidden() const { return hasSelection() && m_state.selectedShownCount() == 0; }
     bool isolating() const { return m_state.isIsolating(); }
     QString isolateLabel() const { return QString::fromStdString(m_state.isolateLabel()); }
+    bool canUndo() const { return m_state.canUndo(); }
+    bool canRedo() const { return m_state.canRedo(); }
 
     Q_INVOKABLE void toggleExpanded(int node); // 搜索时上级一律展开，这时忽略
     Q_INVOKABLE void select(int node, bool toggle); // toggle：按着 Ctrl
@@ -101,6 +105,8 @@ public:
     Q_INVOKABLE void isolateSelection();
     Q_INVOKABLE void exitIsolate();
     Q_INVOKABLE void showAll();
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
 
     // 以下给三维视图用。part 和 instance 必须是当前模型里的
     std::shared_ptr<const InstanceDisplay> display() const { return m_display; } // 没有模型时为空

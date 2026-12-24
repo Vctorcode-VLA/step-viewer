@@ -1,4 +1,4 @@
-// 检查装配树的状态：子装配的隐藏和选中作用于它下面的全部实例，退出孤立后恰好恢复。不依赖 Qt。
+// 检查装配树的状态：子装配的隐藏和选中作用于它下面的全部实例，退出孤立后恰好恢复，撤回和重做能完整恢复隐藏和孤立。不依赖 Qt。
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -95,11 +95,80 @@ bool RestoresAfterIsolate()
                   "退出孤立后没有恢复到孤立之前");
 }
 
+bool UndoesAndRedoes()
+{
+    const Flags allShown = {0, 0, 0, 0, 0};
+    const Flags onlyBolt3Hidden = {0, 0, kHidden, 0, 0};
+    AssemblyState state;
+    state.setModel(MakeModel());
+    state.setHidden(kBolt3, true);
+    state.undo();
+    if (!Expect(state.flags() == allShown && state.hiddenCount() == 0, "撤回隐藏后没有恢复原样")) {
+        return false;
+    }
+    state.redo();
+    if (!Expect(state.flags() == onlyBolt3Hidden && state.hiddenCount() == 1 && !state.canRedo(),
+                "重做后没有重新隐藏")) {
+        return false;
+    }
+    state.select(kInner, false);
+    state.isolateSelection();
+    const Flags isolated = state.flags();
+    state.exitIsolate();
+    state.undo();
+    if (!Expect(state.isIsolating() && state.isolateLabel() == "内层组件" && state.flags() == isolated,
+                "撤回“退出孤立”后没有回到孤立中")) {
+        return false;
+    }
+    state.exitIsolate();
+    if (!Expect(!state.isIsolating() && state.flags() == onlyBolt3Hidden,
+                "撤回回到孤立后再退出，没有恢复到孤立之前")) {
+        return false;
+    }
+    while (state.canUndo()) {
+        state.undo();
+    }
+    if (!Expect(!state.isIsolating() && state.isolateLabel().empty() && state.flags() == allShown,
+                "连续撤回到头后没有全部显示")) {
+        return false;
+    }
+    state.showAll(); // 没有变化
+    if (!Expect(!state.canUndo() && state.canRedo(), "没有改变显示的操作记了步骤或清掉了重做记录")) {
+        return false;
+    }
+    state.setHidden(kPlate1, true);
+    if (!Expect(!state.canRedo(), "撤回后做了新的隐藏，重做记录没有清空")) {
+        return false;
+    }
+    state.setHidden(kPlate1, true); // 已经隐藏
+    state.undo();
+    if (!Expect(!state.canUndo(), "对已隐藏的零件再隐藏增加了步骤")) {
+        return false;
+    }
+    state.redo();
+    state.setHidden(kPlate2, true);
+    state.undo(); // 此时撤回和重做都有记录
+    state.setModel(MakeModel());
+    if (!Expect(!state.canUndo() && !state.canRedo(), "换模型后撤回或重做记录没有清空")) {
+        return false;
+    }
+    for (int i = 0; i <= 100; ++i) { // 101 步，超出上限的是最早的一步
+        state.setHidden(kBolt1, i % 2 == 0);
+    }
+    int steps = 0;
+    for (; state.canUndo(); ++steps) {
+        state.undo();
+    }
+    const Flags afterFirstStep = {kHidden, 0, 0, 0, 0};
+    return Expect(steps == 100 && state.flags() == afterFirstStep, "超出 100 步时丢掉的不是最早的一步");
+}
+
 } // namespace
 
 int main()
 {
-    const bool isPassed = HidesSubassembly() && SelectsSubassembly() && RestoresAfterIsolate();
+    const bool isPassed = HidesSubassembly() && SelectsSubassembly() && RestoresAfterIsolate()
+        && UndoesAndRedoes();
     std::puts(isPassed ? "通过" : "未通过");
     return isPassed ? 0 : 1;
 }

@@ -24,6 +24,9 @@ struct ModelPart {
     std::vector<ColorBytes> faceColors;
     // 各实例整体的颜色，与 instances 一一对应；所有实例都没有时为空。面有自己的颜色时以面的为准
     std::vector<ColorBytes> instanceColors;
+    // 网格是封闭的：每条边都被偶数个三角形共用。剖切时只给这样的零件封口。
+    // 曲面零件、有面没有划出网格的零件为 false。
+    bool meshIsClosed = false;
 };
 
 struct AssemblyNode {

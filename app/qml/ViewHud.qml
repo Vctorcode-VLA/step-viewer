@@ -1,4 +1,4 @@
-// 浮在视图顶部的工具条：适合窗口、文件颜色、视图定向
+// 浮在视图顶部的工具条：适合窗口、文件颜色、剖切、视图定向
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -36,6 +36,13 @@ Rectangle {
             engaged: AppSettings.fileColorsShown
             tip: "文件颜色"
             onClicked: AppSettings.fileColorsShown = !AppSettings.fileColorsShown
+        }
+        IconButton {
+            iconName: "section"
+            iconColor: Theme.text
+            engaged: root.viewport.sectionEnabled
+            tip: "剖切"
+            onClicked: root.viewport.sectionEnabled = !root.viewport.sectionEnabled
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter

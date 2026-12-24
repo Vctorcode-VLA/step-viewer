@@ -1,5 +1,7 @@
 #include "app/model_renderer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -12,17 +14,26 @@
 
 namespace {
 
-// 与 shaders/model.vert 里的 std140 uniform 块一致
+// 与 shaders 目录里各着色器的 std140 uniform 块一致
 struct CameraUniforms {
     float viewProjection[16];
     float view[16];
+    float clipPlane[4];
 };
 struct InstanceUniforms {
     float model[16]; // 列主序
     float color[4]; // a 是面色的权重
     float highlight[4];
+    float capColor[4]; // a 不用
 };
-static_assert(sizeof(CameraUniforms) == 128 && sizeof(InstanceUniforms) == 96);
+static_assert(sizeof(CameraUniforms) == 144 && sizeof(InstanceUniforms) == 112);
+
+constexpr std::size_t kCapRectangleBytes = 4 * 3 * sizeof(float);
+// 实例包围盒外扩的量占它对角线的比例。零件包围盒按精确几何求得，网格可能略微超出；
+// 判断是否被切开时宁可多算，少算会漏掉截面
+constexpr double kBoundsMarginRatio = 1e-3;
+constexpr double kCapMarginRatio = 0.1; // 截面矩形四周留的边占模型包围盒对角线的比例
+constexpr double kScissorMargin = 2.0; // 像素
 
 const QColor kTransparent(0, 0, 0, 0); // 背景由界面画在视图下面
 
@@ -45,6 +56,13 @@ InstanceUniforms MakeInstanceUniforms(const std::array<double, 12>& toWorld,
     }
     uniforms.model[15] = 1.0f;
     return uniforms;
+}
+
+// 第 corner 个角点（0 到 7），minimum 和 maximum 是包围盒的两端
+QVector3D BoxCorner(const std::array<float, 3>& minimum, const std::array<float, 3>& maximum, int corner)
+{
+    return {(corner & 1 ? maximum : minimum)[0], (corner & 2 ? maximum : minimum)[1],
+            (corner & 4 ? maximum : minimum)[2]};
 }
 
 // 每个顶点 4 个字节：它所在的面自己的颜色，没有时全为 0
@@ -81,16 +99,17 @@ void ModelRenderer::initialize(QRhiCommandBuffer*)
 {
     if (m_rhi != rhi()) {
         // 图形设备换了，旧设备上的资源全部作废
-        m_pipeline.reset();
+        releasePipelines();
         m_bindings.reset();
         m_cameraBuffer.reset();
+        m_capRectangle.reset();
         releaseModelBuffers();
         m_rhi = rhi();
         m_modelNeedsUpload = true;
     }
     if (m_sampleCount != renderTarget()->sampleCount()) {
         m_sampleCount = renderTarget()->sampleCount();
-        m_pipeline.reset();
+        releasePipelines();
     }
 }
 
@@ -103,6 +122,12 @@ void ModelRenderer::synchronize(QQuickRhiItem* item)
         m_model = viewport->model();
         m_sceneOrigin = viewport->sceneOrigin();
         m_modelNeedsUpload = true;
+    }
+    m_sectionPlane = viewport->sectionPlane();
+    if (m_sectionPlane) { // 世界坐标换成场景坐标
+        for (int axis = 0; axis < 3; ++axis) {
+            m_sectionPlane->offset += m_sectionPlane->normal[axis] * m_sceneOrigin[axis];
+        }
     }
     std::shared_ptr<const InstanceDisplay> display = viewport->instanceDisplay();
     if (display && display->model != m_model) {
@@ -132,7 +157,7 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
             releaseModelBuffers();
         }
     }
-    if (!m_parts.empty() && !m_pipeline && !createPipeline()) {
+    if (!m_parts.empty() && !m_surfacePipeline && !createPipelines()) {
         updates->release();
         updates = m_rhi->nextResourceUpdateBatch();
         releaseModelBuffers();
@@ -142,36 +167,32 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
         writeInstances(updates);
     }
     m_instancesNeedWrite = false;
+    const bool hasCaps = m_sectionPlane && isSectionFacingViewer();
     if (!m_parts.empty()) {
         const QMatrix4x4 view = m_camera.viewMatrix();
         const QMatrix4x4 viewProjection =
             m_rhi->clipSpaceCorrMatrix() * m_camera.projectionMatrix() * view;
-        CameraUniforms uniforms;
+        CameraUniforms uniforms = {};
         std::memcpy(uniforms.viewProjection, viewProjection.constData(), sizeof(uniforms.viewProjection));
         std::memcpy(uniforms.view, view.constData(), sizeof(uniforms.view));
+        uniforms.clipPlane[3] = 1.0f; // 没有剖切时恒为保留
+        if (m_sectionPlane) {
+            for (int axis = 0; axis < 3; ++axis) {
+                uniforms.clipPlane[axis] = float(m_sectionPlane->normal[axis]);
+            }
+            uniforms.clipPlane[3] = float(m_sectionPlane->offset);
+        }
         updates->updateDynamicBuffer(m_cameraBuffer.get(), 0, sizeof(uniforms), &uniforms);
+        if (hasCaps) {
+            writeCapRectangle(updates);
+        }
     }
 
     cb->beginPass(renderTarget(), kTransparent, {1.0f, 0}, updates);
     if (!m_parts.empty()) {
-        const QSize size = renderTarget()->pixelSize();
-        cb->setGraphicsPipeline(m_pipeline.get());
-        cb->setViewport(QRhiViewport(0, 0, float(size.width()), float(size.height())));
-        for (const PartBuffers& part : m_parts) {
-            const QRhiCommandBuffer::VertexInput inputs[] = {
-                {part.vertices.get(), 0},
-                {part.vertices.get(), part.normalOffset},
-                {part.vertices.get(), part.colorOffset},
-            };
-            cb->setVertexInput(0, 3, inputs, part.indices.get(), 0, QRhiCommandBuffer::IndexUInt32);
-            for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
-                if (isHidden(part.firstInstance + i)) {
-                    continue;
-                }
-                const QRhiCommandBuffer::DynamicOffset offset(1, (part.firstInstance + i) * m_instanceStride);
-                cb->setShaderResources(m_bindings.get(), 1, &offset);
-                cb->drawIndexed(part.indexCount);
-            }
+        drawSurfaces(cb);
+        if (hasCaps) {
+            drawCaps(cb);
         }
     }
     cb->endPass();
@@ -210,15 +231,19 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
         m_cameraBuffer =
             createBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(CameraUniforms));
     }
+    if (!m_capRectangle) {
+        m_capRectangle = createBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, kCapRectangleBytes);
+    }
     m_instanceBuffer = createBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                     instanceCount * m_instanceStride);
-    if (!m_cameraBuffer || !m_instanceBuffer) {
+    if (!m_cameraBuffer || !m_capRectangle || !m_instanceBuffer) {
         reportError(outOfMemory);
         return false;
     }
 
     std::uint32_t nextInstance = 0;
     m_parts.reserve(m_model->parts.size());
+    m_instanceBounds.reserve(instanceCount);
     for (const ModelPart& part : m_model->parts) {
         const QByteArray positions = BytesWithoutCopy(part.mesh.positions);
         const QByteArray normals = BytesWithoutCopy(part.mesh.normals);
@@ -240,6 +265,11 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
         buffers.indexCount = std::uint32_t(part.mesh.indices.size());
         buffers.firstInstance = nextInstance;
         buffers.instanceCount = std::uint32_t(part.instances.size());
+        buffers.dominantFaceColor = DominantFaceColor(part);
+        buffers.meshIsClosed = part.meshIsClosed;
+        for (const std::array<double, 12>& toWorld : part.instances) {
+            m_instanceBounds.push_back(makeSceneBounds(part.bbox, toWorld));
+        }
         updates->uploadStaticBuffer(buffers.vertices.get(), 0, positions);
         updates->uploadStaticBuffer(buffers.vertices.get(), buffers.normalOffset, normals);
         updates->uploadStaticBuffer(buffers.vertices.get(), buffers.colorOffset, colors);
@@ -267,33 +297,72 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
     return true;
 }
 
-bool ModelRenderer::createPipeline()
+bool ModelRenderer::createPipelines()
 {
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline(m_rhi->newGraphicsPipeline());
-    pipeline->setShaderStages({
-        {QRhiShaderStage::Vertex, LoadShader(QStringLiteral(":/shaders/model.vert.qsb"))},
-        {QRhiShaderStage::Fragment, LoadShader(QStringLiteral(":/shaders/model.frag.qsb"))},
-    });
-    QRhiVertexInputLayout layout;
-    layout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}, {sizeof(ColorBytes)}});
-    layout.setAttributes({
+    QRhiVertexInputLayout partLayout;
+    partLayout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}, {sizeof(ColorBytes)}});
+    partLayout.setAttributes({
         {0, 0, QRhiVertexInputAttribute::Float3, 0},
         {1, 1, QRhiVertexInputAttribute::Float3, 0},
         {2, 2, QRhiVertexInputAttribute::UNormByte4, 0},
     });
+    QRhiVertexInputLayout rectangleLayout;
+    rectangleLayout.setBindings({{3 * sizeof(float)}});
+    rectangleLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0}});
+    const QString partShader = QStringLiteral(":/shaders/model.vert.qsb");
+
+    m_surfacePipeline = createPipeline(partShader, partLayout);
+    m_surfacePipeline->setDepthTest(true);
+    m_surfacePipeline->setDepthWrite(true);
+
+    m_parityPipeline = createPipeline(partShader, partLayout);
+    QRhiGraphicsPipeline::TargetBlend noColor;
+    noColor.colorWrite = {};
+    m_parityPipeline->setTargetBlends({noColor});
+    QRhiGraphicsPipeline::StencilOpState invert;
+    invert.compareOp = QRhiGraphicsPipeline::Always;
+    invert.passOp = QRhiGraphicsPipeline::Invert;
+    m_parityPipeline->setStencilTest(true);
+    m_parityPipeline->setStencilFront(invert);
+    m_parityPipeline->setStencilBack(invert);
+
+    m_capPipeline = createPipeline(QStringLiteral(":/shaders/cap.vert.qsb"), rectangleLayout);
+    m_capPipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    m_capPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef | QRhiGraphicsPipeline::UsesScissor);
+    m_capPipeline->setDepthTest(true);
+    m_capPipeline->setDepthWrite(true);
+    // 互相干涉的零件截面深度相同，先画的留下，与点选返回第一个一致
+    m_capPipeline->setDepthOp(QRhiGraphicsPipeline::Less);
+    QRhiGraphicsPipeline::StencilOpState nonZero;
+    nonZero.compareOp = QRhiGraphicsPipeline::NotEqual;
+    nonZero.passOp = QRhiGraphicsPipeline::StencilZero;
+    nonZero.depthFailOp = QRhiGraphicsPipeline::StencilZero; // 被挡住的地方也要清，后面的实例还要用
+    m_capPipeline->setStencilTest(true);
+    m_capPipeline->setStencilFront(nonZero);
+    m_capPipeline->setStencilBack(nonZero);
+
+    if (!m_surfacePipeline->create() || !m_parityPipeline->create() || !m_capPipeline->create()) {
+        releasePipelines();
+        reportError(QStringLiteral("创建图形管线失败，无法显示模型"));
+        return false;
+    }
+    return true;
+}
+
+std::unique_ptr<QRhiGraphicsPipeline> ModelRenderer::createPipeline(const QString& vertexShader,
+                                                                    const QRhiVertexInputLayout& layout) const
+{
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline(m_rhi->newGraphicsPipeline());
+    pipeline->setShaderStages({
+        {QRhiShaderStage::Vertex, LoadShader(vertexShader)},
+        {QRhiShaderStage::Fragment, LoadShader(QStringLiteral(":/shaders/model.frag.qsb"))},
+    });
     pipeline->setVertexInputLayout(layout);
-    pipeline->setDepthTest(true);
-    pipeline->setDepthWrite(true);
     pipeline->setCullMode(QRhiGraphicsPipeline::None); // 曲面片可能只有背面朝向观察者
     pipeline->setSampleCount(m_sampleCount);
     pipeline->setShaderResourceBindings(m_bindings.get());
     pipeline->setRenderPassDescriptor(renderTarget()->renderPassDescriptor());
-    if (!pipeline->create()) {
-        reportError(QStringLiteral("创建图形管线失败，无法显示模型"));
-        return false;
-    }
-    m_pipeline = std::move(pipeline);
-    return true;
+    return pipeline;
 }
 
 void ModelRenderer::writeInstances(QRhiResourceUpdateBatch* updates)
@@ -313,6 +382,9 @@ void ModelRenderer::writeInstances(QRhiResourceUpdateBatch* updates)
                 }
                 uniforms.color[3] = 1.0f;
             }
+            const std::array<float, 3> capColor =
+                InstanceSwatchColor(part, partIndex, i, m_parts[partIndex].dominantFaceColor, m_useFileColors);
+            std::copy(capColor.begin(), capColor.end(), uniforms.capColor);
             if (m_display && (m_display->flags[index] & InstanceSelected)) {
                 uniforms.highlight[0] = m_highlightColor.redF();
                 uniforms.highlight[1] = m_highlightColor.greenF();
@@ -330,9 +402,198 @@ bool ModelRenderer::isHidden(std::uint32_t instance) const
     return m_display && (m_display->flags[instance] & InstanceHidden);
 }
 
+ModelRenderer::SceneBounds ModelRenderer::makeSceneBounds(const std::array<double, 6>& bbox,
+                                                          const std::array<double, 12>& toWorld) const
+{
+    // 与逐个变换 8 个角点再取最小、最大的结果相同
+    std::array<double, 3> center;
+    std::array<double, 3> halfExtent;
+    for (int row = 0; row < 3; ++row) {
+        const double* m = &toWorld[row * 4];
+        center[row] = m[3] - m_sceneOrigin[row];
+        halfExtent[row] = 0.0;
+        for (int axis = 0; axis < 3; ++axis) {
+            center[row] += m[axis] * (bbox[axis] + bbox[axis + 3]) * 0.5;
+            halfExtent[row] += std::abs(m[axis]) * (bbox[axis + 3] - bbox[axis]) * 0.5;
+        }
+    }
+    const double margin =
+        2.0 * std::hypot(halfExtent[0], halfExtent[1], halfExtent[2]) * kBoundsMarginRatio;
+    SceneBounds bounds;
+    for (int axis = 0; axis < 3; ++axis) {
+        bounds.minimum[axis] = float(center[axis] - halfExtent[axis] - margin);
+        bounds.maximum[axis] = float(center[axis] + halfExtent[axis] + margin);
+    }
+    return bounds;
+}
+
+void ModelRenderer::writeCapRectangle(QRhiResourceUpdateBatch* updates) const
+{
+    // 大小覆盖整个模型，不缩到单个实例：截面轮廓外侧一个像素内可能留着非零的模板值，矩形也要盖住它们，
+    // 否则清不掉，会被后面的实例画上别的颜色。每个实例实际画多大由裁剪矩形限制
+    const std::array<double, 6>& bbox = m_model->bbox;
+    std::array<double, 3> halfExtent;
+    for (int axis = 0; axis < 3; ++axis) {
+        halfExtent[axis] = (bbox[axis + 3] - bbox[axis]) * 0.5;
+    }
+    const double margin =
+        2.0 * std::hypot(halfExtent[0], halfExtent[1], halfExtent[2]) * kCapMarginRatio;
+    // 法向总是沿某个坐标轴。场景坐标的原点就是模型包围盒的中心
+    int normalAxis = 0;
+    while (normalAxis < 2 && m_sectionPlane->normal[normalAxis] == 0.0) {
+        ++normalAxis;
+    }
+    const int u = (normalAxis + 1) % 3;
+    const int v = (normalAxis + 2) % 3;
+    std::array<float, 12> vertices;
+    static_assert(sizeof(vertices) == kCapRectangleBytes);
+    for (int corner = 0; corner < 4; ++corner) { // 三角形带的顺序
+        float* vertex = &vertices[corner * 3];
+        vertex[normalAxis] = float(-m_sectionPlane->offset / m_sectionPlane->normal[normalAxis]);
+        vertex[u] = float((corner & 1 ? 1.0 : -1.0) * (halfExtent[u] + margin));
+        vertex[v] = float((corner & 2 ? 1.0 : -1.0) * (halfExtent[v] + margin));
+    }
+    updates->updateDynamicBuffer(m_capRectangle.get(), 0, kCapRectangleBytes, vertices.data());
+}
+
+ModelRenderer::SectionSide ModelRenderer::sectionSide(std::uint32_t instance) const
+{
+    if (!m_sectionPlane) {
+        return SectionSide::Kept;
+    }
+    const SceneBounds& bounds = m_instanceBounds[instance];
+    double lowest = m_sectionPlane->offset;
+    double highest = m_sectionPlane->offset;
+    for (int axis = 0; axis < 3; ++axis) {
+        const double a = m_sectionPlane->normal[axis] * bounds.minimum[axis];
+        const double b = m_sectionPlane->normal[axis] * bounds.maximum[axis];
+        lowest += std::min(a, b);
+        highest += std::max(a, b);
+    }
+    return highest < 0.0 ? SectionSide::Removed : lowest > 0.0 ? SectionSide::Kept : SectionSide::Crossing;
+}
+
+bool ModelRenderer::isSectionFacingViewer() const
+{
+    // 从切掉的一侧看过去才看得到截面。正交投影，从保留的一侧看时，截面一定被零件自己留下的表面挡住
+    const QMatrix4x4 view = m_camera.viewMatrix();
+    double alongView = 0.0; // 视线方向（观察坐标系的 -Z）与保留一侧的法向的点积
+    for (int axis = 0; axis < 3; ++axis) {
+        alongView -= double(view(2, axis)) * m_sectionPlane->normal[axis];
+    }
+    return alongView > 0.0;
+}
+
+void ModelRenderer::setPartInput(QRhiCommandBuffer* cb, const PartBuffers& part) const
+{
+    const QRhiCommandBuffer::VertexInput inputs[] = {
+        {part.vertices.get(), 0},
+        {part.vertices.get(), part.normalOffset},
+        {part.vertices.get(), part.colorOffset},
+    };
+    cb->setVertexInput(0, 3, inputs, part.indices.get(), 0, QRhiCommandBuffer::IndexUInt32);
+}
+
+void ModelRenderer::setInstance(QRhiCommandBuffer* cb, std::uint32_t instance) const
+{
+    const QRhiCommandBuffer::DynamicOffset offset(1, instance * m_instanceStride);
+    cb->setShaderResources(m_bindings.get(), 1, &offset);
+}
+
+void ModelRenderer::drawSurfaces(QRhiCommandBuffer* cb) const
+{
+    const QSize size = renderTarget()->pixelSize();
+    cb->setGraphicsPipeline(m_surfacePipeline.get());
+    cb->setViewport(QRhiViewport(0, 0, float(size.width()), float(size.height())));
+    for (const PartBuffers& part : m_parts) {
+        setPartInput(cb, part);
+        for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
+            const std::uint32_t instance = part.firstInstance + i;
+            if (isHidden(instance) || sectionSide(instance) == SectionSide::Removed) {
+                continue;
+            }
+            setInstance(cb, instance);
+            cb->drawIndexed(part.indexCount);
+        }
+    }
+}
+
+void ModelRenderer::drawCaps(QRhiCommandBuffer* cb) const
+{
+    const QSize size = renderTarget()->pixelSize();
+    const QRhiViewport viewport(0, 0, float(size.width()), float(size.height()));
+    const QMatrix4x4 viewProjection = m_camera.projectionMatrix() * m_camera.viewMatrix();
+    const QRhiCommandBuffer::VertexInput rectangle(m_capRectangle.get(), 0);
+    for (const PartBuffers& part : m_parts) {
+        if (!part.meshIsClosed) {
+            continue; // 奇偶只对封闭的网格成立
+        }
+        for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
+            const std::uint32_t instance = part.firstInstance + i;
+            if (isHidden(instance) || sectionSide(instance) != SectionSide::Crossing) {
+                continue;
+            }
+            const QRhiScissor scissor = screenBounds(instance, viewProjection);
+            if (scissor.scissor()[2] == 0 || scissor.scissor()[3] == 0) {
+                continue;
+            }
+            // 换管线后视口、裁剪矩形和模板参考值是否保留没有保证，每次都重设
+            cb->setGraphicsPipeline(m_parityPipeline.get());
+            cb->setViewport(viewport);
+            setPartInput(cb, part);
+            setInstance(cb, instance);
+            cb->drawIndexed(part.indexCount);
+
+            cb->setGraphicsPipeline(m_capPipeline.get());
+            cb->setViewport(viewport);
+            cb->setScissor(scissor);
+            cb->setStencilRef(0);
+            cb->setVertexInput(0, 1, &rectangle);
+            setInstance(cb, instance);
+            cb->draw(4);
+        }
+    }
+}
+
+QRhiScissor ModelRenderer::screenBounds(std::uint32_t instance, const QMatrix4x4& viewProjection) const
+{
+    // viewProjection 是 OpenGL 约定，Y 向上；QRhiScissor 的原点也在左下角
+    const SceneBounds& bounds = m_instanceBounds[instance];
+    const QSize size = renderTarget()->pixelSize();
+    constexpr double kInfinity = std::numeric_limits<double>::infinity();
+    double left = kInfinity;
+    double right = -kInfinity;
+    double bottom = kInfinity;
+    double top = -kInfinity;
+    for (int corner = 0; corner < 8; ++corner) {
+        const QVector3D point = viewProjection.map(BoxCorner(bounds.minimum, bounds.maximum, corner));
+        const double x = (double(point.x()) + 1.0) * 0.5 * size.width();
+        const double y = (double(point.y()) + 1.0) * 0.5 * size.height();
+        left = std::min(left, x);
+        right = std::max(right, x);
+        bottom = std::min(bottom, y);
+        top = std::max(top, y);
+    }
+    // 先夹到渲染目标之内再转整数，放得很大时坐标可能超出 int 的范围
+    const auto clampTo = [](double value, int limit) { return int(std::clamp(value, 0.0, double(limit))); };
+    const int x0 = clampTo(std::floor(left - kScissorMargin), size.width());
+    const int x1 = clampTo(std::ceil(right + kScissorMargin), size.width());
+    const int y0 = clampTo(std::floor(bottom - kScissorMargin), size.height());
+    const int y1 = clampTo(std::ceil(top + kScissorMargin), size.height());
+    return QRhiScissor(x0, y0, x1 - x0, y1 - y0);
+}
+
+void ModelRenderer::releasePipelines()
+{
+    m_surfacePipeline.reset();
+    m_parityPipeline.reset();
+    m_capPipeline.reset();
+}
+
 void ModelRenderer::releaseModelBuffers()
 {
     m_parts.clear();
+    m_instanceBounds.clear();
     m_instanceBuffer.reset();
 }
 

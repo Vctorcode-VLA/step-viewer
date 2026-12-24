@@ -9,10 +9,11 @@ Rectangle {
 
     property var options: []
     property string value
+    property bool compact: false // 浮层里用的小号样式，每格等宽
     signal picked(string value)
 
     implicitWidth: row.implicitWidth + 2 * Theme.space2
-    implicitHeight: Theme.controlHeight
+    implicitHeight: compact ? Theme.smallButtonHeight : Theme.controlHeight
     radius: Theme.radiusSegment
     color: Theme.surface3
 
@@ -31,9 +32,10 @@ Rectangle {
                 readonly property bool selected: modelData.value === root.value
                 readonly property bool iconOnly: modelData.icon !== undefined
 
-                width: iconOnly ? Theme.iconSize + 2 * Theme.radiusSegment
-                                : label.implicitWidth + 2 * Theme.space10
-                height: Theme.smallControlHeight
+                width: root.compact ? Theme.compactSegmentWidth
+                       : iconOnly ? Theme.iconSize + 2 * Theme.radiusSegment
+                       : label.implicitWidth + 2 * Theme.space10
+                height: root.compact ? Theme.compactSegmentHeight : Theme.smallControlHeight
                 radius: Theme.radiusItem
                 color: selected ? Theme.surface : "transparent"
                 activeFocusOnTab: true
@@ -52,6 +54,8 @@ Rectangle {
                     visible: !segment.iconOnly
                     text: segment.modelData.label ?? ""
                     color: segment.selected ? Theme.text : Theme.text2
+                    font.pixelSize: root.compact ? Theme.fontSmall : Theme.fontBody
+                    font.weight: root.compact ? Font.DemiBold : Font.Normal
                 }
                 AppIcon {
                     anchors.centerIn: parent

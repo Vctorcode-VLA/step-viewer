@@ -24,6 +24,7 @@ constexpr float kWheelStep = 120.0f; // 普通滚轮一格的 angleDelta
 constexpr qreal kMinPinchDistance = 1.0;
 constexpr float kDragPixelsPerDoubling = 150.0f; // Shift + 中键拖动这么远，放大或缩小一倍
 constexpr qreal kPanStepRatio = 0.1; // 键盘平移一步占视图短边的比例
+constexpr double kSectionOffsetRatio = 1e-5; // 剖切面的偏移占模型包围盒对角线一半的比例
 constexpr QSize kMaxThumbnailSize(640, 400);
 constexpr double kThumbnailMarginRatio = 0.04; // 模型四周留的边，占它长边的比例
 
@@ -125,6 +126,60 @@ void ModelViewportItem::setUseFileColors(bool use)
         update();
         emit useFileColorsChanged();
     }
+}
+
+void ModelViewportItem::setSectionEnabled(bool enabled)
+{
+    if (m_sectionEnabled != enabled) {
+        m_sectionEnabled = enabled;
+        update();
+        emit sectionChanged();
+    }
+}
+
+void ModelViewportItem::setSectionAxis(SectionAxis axis)
+{
+    if (m_sectionAxis != axis && axis >= SectionX && axis <= SectionZ) { // QML 可以传任意整数
+        m_sectionAxis = axis;
+        update();
+        emit sectionChanged();
+    }
+}
+
+void ModelViewportItem::setSectionPosition(double position)
+{
+    if (std::isnan(position)) {
+        return;
+    }
+    const double clamped = std::clamp(position, sectionMinimum(), sectionMaximum());
+    if (m_sectionPositions[m_sectionAxis] != clamped) {
+        m_sectionPositions[m_sectionAxis] = clamped;
+        update();
+        emit sectionChanged();
+    }
+}
+
+void ModelViewportItem::setSectionFlipped(bool flipped)
+{
+    if (m_sectionFlips[m_sectionAxis] != flipped) {
+        m_sectionFlips[m_sectionAxis] = flipped;
+        update();
+        emit sectionChanged();
+    }
+}
+
+std::optional<ClipPlane> ModelViewportItem::sectionPlane() const
+{
+    if (!m_sectionEnabled || !m_model) {
+        return std::nullopt;
+    }
+    const std::array<double, 6>& bbox = m_model->bbox;
+    const double halfDiagonal = 0.5 * std::hypot(bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]);
+    const double direction = sectionFlipped() ? 1.0 : -1.0;
+    ClipPlane plane;
+    plane.normal[m_sectionAxis] = direction;
+    plane.offset = -direction * sectionPosition() - kSectionOffsetRatio * halfDiagonal;
+    return plane;
 }
 
 void ModelViewportItem::setRenderError(const QString& error)
@@ -254,11 +309,16 @@ void ModelViewportItem::saveThumbnail(const QString& pngFile)
 void ModelViewportItem::showDocumentModel()
 {
     m_model = m_document ? m_document->model() : nullptr;
+    m_sectionEnabled = false;
+    m_sectionAxis = SectionX;
+    m_sectionPositions = {};
+    m_sectionFlips = {};
     if (m_model) {
         const std::array<double, 6>& bbox = m_model->bbox;
         for (int axis = 0; axis < 3; ++axis) {
             m_sceneOrigin[axis] = (bbox[axis] + bbox[axis + 3]) * 0.5;
         }
+        m_sectionPositions = m_sceneOrigin; // 包围盒的中间
         const QVector3D halfExtent(float((bbox[3] - bbox[0]) * 0.5), float((bbox[4] - bbox[1]) * 0.5),
                                    float((bbox[5] - bbox[2]) * 0.5));
         m_camera.setSceneBounds(-halfExtent, halfExtent);
@@ -266,6 +326,7 @@ void ModelViewportItem::showDocumentModel()
         m_camera.fitToView();
     }
     update();
+    emit sectionChanged();
 }
 
 QQuickRhiItemRenderer* ModelViewportItem::createRenderer()
@@ -305,10 +366,12 @@ std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool a
     for (int axis = 0; axis < 3; ++axis) {
         ray.origin[axis] += m_sceneOrigin[axis]; // 场景坐标换回世界坐标
     }
-    return PickInstance(*m_model, ray.origin, ray.direction, [&](std::size_t part, std::size_t instance) {
+    const auto isCandidate = [&](std::size_t part, std::size_t instance) {
         const bool isHidden = display->flags[firstInstances[part] + instance] & InstanceHidden;
         return isHidden == amongHidden;
-    });
+    };
+    const std::optional<ClipPlane> clip = sectionPlane();
+    return PickInstance(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr);
 }
 
 void ModelViewportItem::mousePressEvent(QMouseEvent* event)

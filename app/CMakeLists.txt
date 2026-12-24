@@ -38,9 +38,11 @@ qt_add_qml_module(step_viewer
         qml/MessageBanner.qml
         qml/MoveDialog.qml
         qml/PopupMenu.qml
+        qml/PositionSlider.qml
         qml/RenameField.qml
         qml/ScrollThumb.qml
         qml/SearchBox.qml
+        qml/SectionBar.qml
         qml/SegmentedControl.qml
         qml/SettingsDialog.qml
         qml/SideBar.qml
@@ -58,7 +60,7 @@ qt_add_qml_module(step_viewer
         library_list_models.cpp library_list_models.h
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h
-        part_palette.h
+        part_palette.cpp part_palette.h
         power_throttling.h
         step_document.cpp step_document.h
         viewport_camera.cpp viewport_camera.h
@@ -67,7 +69,8 @@ if(WIN32)
     target_sources(step_viewer PRIVATE power_throttling_windows.cpp window_caption_windows.cpp)
     target_link_libraries(step_viewer PRIVATE dwmapi)
 endif()
-qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES shaders/model.vert shaders/model.frag)
+qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES
+    shaders/model.vert shaders/model.frag shaders/cap.vert)
 
 target_include_directories(step_viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(step_viewer PRIVATE step_core step_library Qt6::Quick Qt6::GuiPrivate)

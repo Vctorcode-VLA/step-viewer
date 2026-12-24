@@ -6,6 +6,7 @@ add_library(step_core STATIC
     face_area.cpp
     face_mesh.cpp
     large_block_cache.cpp
+    mesh_closure.cpp
     mesh_file.cpp
     model_cache.cpp
     model_loader.cpp

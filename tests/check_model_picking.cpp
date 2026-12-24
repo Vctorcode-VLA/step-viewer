@@ -2,9 +2,11 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 
+#include "core/mesh_closure.h"
 #include "core/model_picking.h"
 
 namespace {
@@ -53,6 +55,82 @@ bool Expect(const char* title,
     return isSame;
 }
 
+// 边长 10 的方块，和读入的网格一样各面不共享顶点；x = 0 的面写成 -0.0，也要能与邻面对上
+ModelPart MakeBox()
+{
+    ModelPart part;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (const float side : {0.0f, 10.0f}) {
+            const auto first = static_cast<std::uint32_t>(part.mesh.positions.size() / 3);
+            for (const auto& corner : {std::array<float, 2>{0, 0}, {10, 0}, {10, 10}, {0, 10}}) {
+                float point[3] = {};
+                point[axis] = axis == 0 && side == 0.0f ? -0.0f : side;
+                point[(axis + 1) % 3] = corner[0];
+                point[(axis + 2) % 3] = corner[1];
+                part.mesh.positions.insert(part.mesh.positions.end(), point, point + 3);
+            }
+            for (const std::uint32_t offset : {0, 1, 2, 0, 2, 3}) {
+                part.mesh.indices.push_back(first + offset);
+            }
+        }
+    }
+    part.bbox = {0, 0, 0, 10, 10, 10};
+    part.meshIsClosed = true;
+    return part;
+}
+
+// 两个方块，分别从 x = first 和 x = second 开始
+LoadedModel MakeBoxes(double first, double second)
+{
+    LoadedModel model;
+    model.parts = {MakeBox(), MakeBox()};
+    model.parts[0].instances = {{1, 0, 0, first, 0, 1, 0, 0, 0, 0, 1, 0}};
+    model.parts[1].instances = {{1, 0, 0, second, 0, 1, 0, 0, 0, 0, 1, 0}};
+    return model;
+}
+
+bool CheckClosure()
+{
+    MeshData mesh = MakeBox().mesh;
+    const bool isBoxClosed = IsClosedMesh(mesh);
+    mesh.indices.resize(mesh.indices.size() - 6); // 去掉一个面
+    if (!isBoxClosed || IsClosedMesh(mesh) || IsClosedMesh(MeshData{})) {
+        std::puts("错误：网格是否封闭判断得不对");
+        return false;
+    }
+    return true;
+}
+
+bool CheckClippedPicking()
+{
+    const auto all = [](std::size_t, std::size_t) { return true; };
+    // 零件 0 在 x 0 到 10，零件 1 在 x 20 到 30。射线避开各面的棱和对角线
+    LoadedModel model = MakeBoxes(0, 20);
+    const Vector origin = {-5, 3, 4};
+    const Vector forward = {1, 0, 0};
+    // 保留 x >= position 的一侧，视线从切掉的一侧来
+    const auto keepBeyond = [](double position) { return ClipPlane{{1, 0, 0}, -position}; };
+    // 保留 x <= position 的一侧，视线从保留的一侧来
+    const auto keepBefore = [](double position) { return ClipPlane{{-1, 0, 0}, position}; };
+    const auto pick = [&](const ClipPlane& clip) {
+        return PickInstance(model, origin, forward, all, &clip);
+    };
+    bool isPassed = Expect("前面的方块整个切掉时", pick(keepBeyond(15)), PickHit{1, 0, 25.0});
+    isPassed = Expect("点在截面上", pick(keepBeyond(5)), PickHit{0, 0, 10.0}) && isPassed;
+    isPassed = Expect("从保留的一侧看", pick(keepBefore(5)), PickHit{0, 0, 5.0}) && isPassed;
+    isPassed = Expect("全部切掉时", pick(keepBefore(-2)), std::nullopt) && isPassed;
+    model.parts[0].meshIsClosed = false;
+    isPassed = Expect("网格不封闭时", pick(keepBeyond(5)), PickHit{0, 0, 15.0}) && isPassed;
+
+    // 两个方块在 x = 10 贴合，零件 0 在切掉的一侧；平面比贴合面向保留的一侧偏了一点
+    const LoadedModel touching = MakeBoxes(10, 0);
+    const ClipPlane clip = keepBefore(10 - 1e-4);
+    return Expect("剖切面在贴合面上",
+                  PickInstance(touching, {30, 3, 4}, {-1, 0, 0}, all, &clip),
+                  PickHit{1, 0, 20 + 1e-4})
+           && isPassed;
+}
+
 bool Check()
 {
     const LoadedModel model = MakeModel();
@@ -80,7 +158,7 @@ bool Check()
 
 int main()
 {
-    const bool isPassed = Check();
+    const bool isPassed = Check() && CheckClosure() && CheckClippedPicking();
     std::puts(isPassed ? "通过" : "未通过");
     return isPassed ? 0 : 1;
 }

@@ -33,6 +33,7 @@ LoadedModel MakeModel()
     plate.instances = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7}};
     plate.faceColors = {{128, 64, 191, 255}, {}, {1, 2, 3, 255}};
     plate.instanceColors = {{}, {250, 0, 5, 255}};
+    plate.meshIsClosed = true; // 销钉保持 false
 
     ModelPart pin;
     pin.name = u8"销钉";
@@ -79,7 +80,7 @@ bool SameModel(const LoadedModel& a, const LoadedModel& b)
                && p.mesh.normals == q.mesh.normals && p.mesh.indices == q.mesh.indices
                && SameFaces(p.mesh.faces, q.mesh.faces) && p.bbox == q.bbox
                && p.instances == q.instances && p.faceColors == q.faceColors
-               && p.instanceColors == q.instanceColors;
+               && p.instanceColors == q.instanceColors && p.meshIsClosed == q.meshIsClosed;
     };
     return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(), samePart)
            && a.bbox == b.bbox && a.facesWithoutMesh == b.facesWithoutMesh
@@ -161,17 +162,18 @@ bool Check(const std::filesystem::path& directory)
         return false;
     }
 
-    // 以下按固定偏移改，布局见 model_cache.cpp 开头：头部 80 字节，长度表里每个零件 28 字节、
+    // 以下按固定偏移改，布局见 model_cache.cpp 开头：头部 80 字节，长度表里每个零件 32 字节、
     // 每个失败零件 4 字节、每个节点 20 字节
     const auto isRejectedWith = [&](std::size_t offset, std::uint32_t value, const char* title) {
         bytes = original;
         std::memcpy(bytes.data() + offset, &value, sizeof(value));
         return IsRejected(damagedFile, bytes, title);
     };
-    constexpr std::size_t kLastNode = 80 + 2 * 28 + 4 + 5 * 20;
+    constexpr std::size_t kLastNode = 80 + 2 * 32 + 4 + 5 * 20;
     if (!isRejectedWith(80 + 4, 0xFFFFFFFF, "顶点数巨大")
         || !isRejectedWith(kLastNode + 12, 2, "叶子指向不存在的实例")
-        || !isRejectedWith(kLastNode + 4, 1, "子树不连续")) {
+        || !isRejectedWith(kLastNode + 4, 1, "子树不连续")
+        || !isRejectedWith(80 + 28, 3, "标志的保留位不为 0")) {
         return false;
     }
     // 第一个零件有 3 个面、2 个实例。面颜色数改成 2、实例颜色数改成 3，文件大小不变，只有个数的核对能发现

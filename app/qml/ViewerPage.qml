@@ -17,9 +17,9 @@ Item {
     readonly property bool isLoading: document.state === StepDocument.Loading
     readonly property bool panelShown: AppSettings.assemblyPanelVisible && assemblyTree.instanceCount > 0
     readonly property bool popupOpen: contextMenu.visible || hud.menuOpen
-    // 选择、隐藏的键盘操作是否有效
+    // 选择、隐藏和撤回的键盘操作是否有效
     readonly property bool canEditSelection: visible && document.hasModel && !popupOpen
-                                             && !assemblyPanel.searchEditing
+                                             && !assemblyPanel.searchEditing && !sectionBar.editing
     signal backRequested()
 
     // 读入中要等它停下才能回到文件库
@@ -125,9 +125,32 @@ Item {
             tip: "装配树（F9）"
             onClicked: AppSettings.assemblyPanelVisible = !AppSettings.assemblyPanelVisible
         }
+        Rectangle {
+            id: historyDivider
+            anchors { left: panelButton.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            width: Theme.lineWidth
+            height: Theme.separatorHeight
+            color: Theme.border
+        }
+        IconButton {
+            id: undoButton
+            anchors { left: historyDivider.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            iconName: "undo"
+            enabled: assemblyTree.canUndo
+            tip: "撤回（Ctrl+Z）"
+            onClicked: assemblyTree.undo()
+        }
+        IconButton {
+            id: redoButton
+            anchors { left: undoButton.right; leftMargin: Theme.space4; verticalCenter: parent.verticalCenter }
+            iconName: "redo"
+            enabled: assemblyTree.canRedo
+            tip: "重做（Ctrl+Y）"
+            onClicked: assemblyTree.redo()
+        }
         AppText {
             id: nameText
-            anchors { left: panelButton.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            anchors { left: redoButton.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
             width: Math.min(implicitWidth, parent.width - x - Theme.space20)
             text: page.fileName
             elide: Text.ElideMiddle
@@ -212,8 +235,22 @@ Item {
             PointerShield {}
         }
 
-        IsolateBar {
+        SectionBar {
+            id: sectionBar
             anchors { top: hud.bottom; topMargin: Theme.space10; horizontalCenter: parent.horizontalCenter }
+            visible: page.document.hasModel && modelView.sectionEnabled
+            viewport: modelView
+            onEditingFinished: page.forceActiveFocus()
+
+            PointerShield {}
+        }
+
+        IsolateBar {
+            anchors {
+                top: sectionBar.visible ? sectionBar.bottom : hud.bottom
+                topMargin: Theme.space10
+                horizontalCenter: parent.horizontalCenter
+            }
             visible: assemblyTree.isolating
             label: assemblyTree.isolateLabel
             onExitRequested: assemblyTree.exitIsolate()
@@ -328,7 +365,7 @@ Item {
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.keys
-            enabled: page.visible && page.document.hasModel && !assemblyPanel.searchEditing
+            enabled: page.visible && page.document.hasModel && !assemblyPanel.searchEditing && !sectionBar.editing
             onActivated: modelData.run()
         }
     }
@@ -345,6 +382,16 @@ Item {
             AppSettings.assemblyPanelVisible = true
             assemblyPanel.focusSearch()
         }
+    }
+    Shortcut {
+        sequence: "Ctrl+Z"
+        enabled: page.canEditSelection
+        onActivated: assemblyTree.undo()
+    }
+    Shortcut {
+        sequences: ["Ctrl+Y", "Ctrl+Shift+Z"]
+        enabled: page.canEditSelection
+        onActivated: assemblyTree.redo()
     }
     Shortcut {
         sequence: "Escape"

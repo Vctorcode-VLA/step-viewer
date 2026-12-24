@@ -25,6 +25,7 @@
 #include "core/face_mesh.h"
 #include "core/large_block_cache.h"
 #include "core/load_cancel.h"
+#include "core/mesh_closure.h"
 #include "core/part_convert.h"
 
 namespace {
@@ -67,6 +68,7 @@ struct PartResult {
     std::array<double, 6> bbox = {};
     MeshData mesh; // 没有三角形表示失败
     std::uint32_t facesWithoutMesh = 0;
+    bool meshIsClosed = false;
 };
 
 class PartProcessor {
@@ -184,6 +186,7 @@ private:
             ThrowIfCancelled(options_.cancelRequested);
             result.mesh = MeshForDisplay(
                 shape, result.bbox, result.facesWithoutMesh, options_.cancelRequested);
+            result.meshIsClosed = IsClosedMesh(result.mesh);
         } catch (const LoadCancelled&) {
             throw;
         } catch (const std::bad_alloc&) {
@@ -326,6 +329,7 @@ LoadedModel ProcessParts(const SourceModel& source, const LoadOptions& options)
         part.name = sourcePart.name;
         part.mesh = std::move(result.mesh);
         part.bbox = result.bbox;
+        part.meshIsClosed = result.meshIsClosed;
         for (const TopLoc_Location& instance : sourcePart.instances) {
             part.instances.push_back(RowMajorMatrix(instance.Transformation()));
         }

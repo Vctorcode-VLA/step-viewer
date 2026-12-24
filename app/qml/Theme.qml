@@ -173,6 +173,15 @@ QtObject {
     readonly property int isolateLabelMaxWidth: 260
     readonly property int tooltipDelay: 600
 
+    // ------------------------------------------------------------ 剖切条，条内控件高 smallButtonHeight
+    readonly property int compactSegmentWidth: 28
+    readonly property int compactSegmentHeight: 22
+    readonly property int sliderWidth: 180 // 滑块头中心能走的长度
+    readonly property int sliderThumbSize: 14
+    readonly property real sliderThumbBorder: 1.5
+    readonly property int numberBoxWidth: 92
+    readonly property int unitGap: 5 // 数字和单位之间
+
     readonly property int hudTop: 14
     readonly property int loadingWidth: 440
     readonly property int bannerMaxWidth: 640

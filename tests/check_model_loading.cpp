@@ -362,6 +362,11 @@ bool BuildsHierarchy(const std::filesystem::path& file)
         || !Expect(model.nodes.size() == 1 + 2 + 4 * 3, "节点数不对")) {
         return false;
     }
+    for (const ModelPart& part : model.parts) {
+        if (!Expect(part.meshIsClosed, "样例的实体零件没有判为网格封闭")) {
+            return false;
+        }
+    }
     const std::string partNames[] = {"支架-0001", "bracket-0002", "bracket-0003", "支架-0004"};
     const std::string groupNames[] = {"子装配-0001", "子装配-0002"};
     int rootCount = 0;

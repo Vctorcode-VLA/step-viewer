@@ -2,7 +2,8 @@
 //   头部：8 字节标识 "STPVMODL"，uint32 格式号，uint32 零件数 P，uint32 失败零件数 Q，
 //         uint32 节点数 N，uint64 facesWithoutMesh，float64 整体包围盒 x6
 //   长度表：P 条 (uint32 名称字节数, uint32 顶点数 V, uint32 三角形数 T, uint32 面数 F, uint32 实例数 I,
-//                 uint32 面颜色数 A（0 或 F）, uint32 实例颜色数 B（0 或 I）)，
+//                 uint32 面颜色数 A（0 或 F）, uint32 实例颜色数 B（0 或 I），
+//                 uint32 标志：位 0 是网格封闭（meshIsClosed），其余位为 0)，
 //           然后 Q 个 uint32 失败零件的名称字节数，
 //           然后 N 条 (uint32 名称字节数, int32 parent, int32 part, int32 instance, uint32 occurrence)
 //   数据：每个零件依次是 名称，float64 包围盒 x6，float32 位置 x3V，float32 法向 x3V，
@@ -30,6 +31,7 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "缓存文件按小端�
 
 constexpr char kMagic[8] = {'S', 'T', 'P', 'V', 'M', 'O', 'D', 'L'};
 constexpr char kTempExtension[] = ".cachetmp";
+constexpr std::uint32_t kClosedMeshFlag = 1;
 
 constexpr std::uint64_t kHeaderBytes =
     sizeof(kMagic) + 4 * sizeof(std::uint32_t) + sizeof(std::uint64_t) + 6 * sizeof(double);
@@ -42,9 +44,10 @@ struct PartLengths {
     std::uint32_t instances = 0;
     std::uint32_t faceColors = 0;
     std::uint32_t instanceColors = 0;
+    std::uint32_t flags = 0;
 };
 
-constexpr std::uint64_t kPartLengthsBytes = 7 * sizeof(std::uint32_t);
+constexpr std::uint64_t kPartLengthsBytes = 8 * sizeof(std::uint32_t);
 constexpr std::uint64_t kNodeBytes = 5 * sizeof(std::uint32_t); // 不含名称
 
 // 这个零件在数据段里占的字节数。各长度是 32 位的，用 64 位计算不会溢出
@@ -128,6 +131,7 @@ PartLengths LengthsOf(const ModelPart& part)
     lengths.instances = CheckedCount(part.instances.size());
     lengths.faceColors = CheckedCount(part.faceColors.size());
     lengths.instanceColors = CheckedCount(part.instanceColors.size());
+    lengths.flags = part.meshIsClosed ? kClosedMeshFlag : 0;
     if (!HasValidColorCounts(lengths)) {
         throw std::logic_error("零件颜色的个数与面数或实例数不符");
     }
@@ -184,6 +188,7 @@ void WriteContents(std::ofstream& file,
         WriteValue(file, lengths.instances);
         WriteValue(file, lengths.faceColors);
         WriteValue(file, lengths.instanceColors);
+        WriteValue(file, lengths.flags);
     }
     Write(file, failedNameBytes.data(), failedNameBytes.size());
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
@@ -256,6 +261,7 @@ bool ReadPart(std::ifstream& file, const PartLengths& lengths, ModelPart& part)
     Read(file, part.faceColors.data(), part.faceColors.size());
     part.instanceColors.resize(lengths.instanceColors);
     Read(file, part.instanceColors.data(), part.instanceColors.size());
+    part.meshIsClosed = (lengths.flags & kClosedMeshFlag) != 0;
     return static_cast<bool>(file);
 }
 
@@ -350,7 +356,8 @@ std::optional<LoadedModel> ReadModelCache(const std::filesystem::path& cacheFile
         lengths.instances = ReadValue<std::uint32_t>(file);
         lengths.faceColors = ReadValue<std::uint32_t>(file);
         lengths.instanceColors = ReadValue<std::uint32_t>(file);
-        if (!HasValidColorCounts(lengths)) {
+        lengths.flags = ReadValue<std::uint32_t>(file);
+        if (!HasValidColorCounts(lengths) || (lengths.flags & ~kClosedMeshFlag) != 0) {
             return std::nullopt;
         }
     }

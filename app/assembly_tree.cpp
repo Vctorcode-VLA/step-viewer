@@ -1,41 +1,10 @@
 #include "app/assembly_tree.h"
 
 #include <algorithm>
-#include <cstdint>
-#include <map>
+#include <array>
 #include <utility>
 
 #include "app/part_palette.h"
-
-namespace {
-
-// 零件各面的颜色里覆盖三角形最多的一种；没有颜色的三角形不比它少时，返回“没有颜色”
-ColorBytes DominantFaceColor(const ModelPart& part)
-{
-    std::map<ColorBytes, std::uint64_t> triangleCounts;
-    std::uint64_t uncolored = 0;
-    for (std::size_t face = 0; face < part.faceColors.size(); ++face) {
-        const ColorBytes& color = part.faceColors[face];
-        (color[3] != 0 ? triangleCounts[color] : uncolored) += part.mesh.faces[face].triangleCount;
-    }
-    ColorBytes dominant = {};
-    std::uint64_t most = uncolored;
-    for (const auto& [color, count] : triangleCounts) {
-        if (count > most) {
-            dominant = color;
-            most = count;
-        }
-    }
-    return dominant;
-}
-
-QColor PaletteColor(std::size_t partIndex)
-{
-    const float* color = PartPaletteColor(partIndex);
-    return QColor::fromRgbF(color[0], color[1], color[2]);
-}
-
-} // namespace
 
 bool AssemblyRow::operator==(const AssemblyRow& other) const
 {
@@ -177,6 +146,18 @@ void AssemblyTree::showAll()
     publishState();
 }
 
+void AssemblyTree::undo()
+{
+    m_state.undo();
+    publishState();
+}
+
+void AssemblyTree::redo()
+{
+    m_state.redo();
+    publishState();
+}
+
 int AssemblyTree::nodeForInstance(std::size_t part, std::size_t instance) const
 {
     return m_state.nodeForInstance(part, instance);
@@ -264,13 +245,10 @@ void AssemblyTree::refreshSwatches()
         if (source.part < 0) {
             continue;
         }
-        ColorBytes color = faceColors[source.part];
-        const std::vector<ColorBytes>& instanceColors = model.parts[source.part].instanceColors;
-        if (m_useFileColors && color[3] == 0 && !instanceColors.empty()) {
-            color = instanceColors[source.instance];
-        }
-        m_nodeRows[node].swatchColor =
-            color[3] != 0 ? QColor(color[0], color[1], color[2]) : PaletteColor(source.part);
+        const std::array<float, 3> color =
+            InstanceSwatchColor(model.parts[source.part], source.part, source.instance,
+                                faceColors[source.part], m_useFileColors);
+        m_nodeRows[node].swatchColor = QColor::fromRgbF(color[0], color[1], color[2]);
     }
 }
 

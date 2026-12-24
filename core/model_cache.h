@@ -9,7 +9,7 @@
 
 // 缓存格式号。文件布局改变、划网格的参数或算法改变会使结果不同时，或升级 OpenCASCADE 时，
 // 要提高它，否则用户看到的仍是旧缓存里的结果。
-constexpr std::uint32_t kModelCacheFormat = 2;
+constexpr std::uint32_t kModelCacheFormat = 3;
 
 // 把读入结果写成一个缓存文件，目录不存在时建好。先写到同目录的临时文件，写完再改名，
 // 所以不会留下半个文件。写不了时抛出 std::runtime_error；

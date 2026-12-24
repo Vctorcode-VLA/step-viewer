@@ -29,6 +29,16 @@ class ModelViewportItem : public QQuickRhiItem {
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged) // 选中零件的颜色
     // 按文件里的颜色显示；为 false 时按零件区分，一律用调色板
     Q_PROPERTY(bool useFileColors READ useFileColors WRITE setUseFileColors NOTIFY useFileColorsChanged)
+    // 剖切：用一个垂直于坐标轴的平面切开模型。三个方向各自记住位置和是否反向，换模型时全部复原
+    Q_PROPERTY(bool sectionEnabled READ sectionEnabled WRITE setSectionEnabled NOTIFY sectionChanged)
+    Q_PROPERTY(SectionAxis sectionAxis READ sectionAxis WRITE setSectionAxis NOTIFY sectionChanged)
+    // 剖切面在当前方向上的世界坐标。写入时夹到 [sectionMinimum, sectionMaximum]；NaN 忽略
+    Q_PROPERTY(double sectionPosition READ sectionPosition WRITE setSectionPosition NOTIFY sectionChanged)
+    // 不反向时保留坐标小于剖切面的一侧
+    Q_PROPERTY(bool sectionFlipped READ sectionFlipped WRITE setSectionFlipped NOTIFY sectionChanged)
+    // 模型包围盒在当前方向上的两端；没有模型时都是 0
+    Q_PROPERTY(double sectionMinimum READ sectionMinimum NOTIFY sectionChanged)
+    Q_PROPERTY(double sectionMaximum READ sectionMaximum NOTIFY sectionChanged)
     Q_PROPERTY(bool cursorInView READ cursorInView NOTIFY cursorInViewChanged)
     Q_PROPERTY(QString renderError READ renderError NOTIFY renderErrorChanged)
 
@@ -44,6 +54,8 @@ public:
         IsometricView = int(StandardView::Isometric),
     };
     Q_ENUM(ViewDirection)
+    enum SectionAxis { SectionX, SectionY, SectionZ };
+    Q_ENUM(SectionAxis)
 
     explicit ModelViewportItem(QQuickItem* parent = nullptr);
 
@@ -55,6 +67,16 @@ public:
     void setHighlightColor(const QColor& color);
     bool useFileColors() const { return m_useFileColors; }
     void setUseFileColors(bool use);
+    bool sectionEnabled() const { return m_sectionEnabled; }
+    void setSectionEnabled(bool enabled);
+    SectionAxis sectionAxis() const { return m_sectionAxis; }
+    void setSectionAxis(SectionAxis axis);
+    double sectionPosition() const { return m_sectionPositions[m_sectionAxis]; }
+    void setSectionPosition(double position);
+    bool sectionFlipped() const { return m_sectionFlips[m_sectionAxis]; }
+    void setSectionFlipped(bool flipped);
+    double sectionMinimum() const { return m_model ? m_model->bbox[m_sectionAxis] : 0.0; }
+    double sectionMaximum() const { return m_model ? m_model->bbox[m_sectionAxis + 3] : 0.0; }
     bool cursorInView() const { return m_cursorInView; }
     QString renderError() const { return m_renderError; } // 图形设备不能显示时的原因，正常时为空
     void setRenderError(const QString& error);
@@ -81,6 +103,9 @@ public:
     {
         return m_assembly ? m_assembly->display() : nullptr;
     }
+    // 实际使用的剖切面，世界坐标；剖切关着或没有模型时为空。绘制和点选都用它，不要再加偏移：
+    // 它比 sectionPosition 向保留的一侧挪了一点，与显示位置重合的平面因此一律算被切掉，不会出斑点
+    std::optional<ClipPlane> sectionPlane() const;
     // 场景坐标 = 世界坐标 - 场景原点。原点取模型中心，远离世界原点的模型转成 float 后仍有足够精度
     const std::array<double, 3>& sceneOrigin() const { return m_sceneOrigin; }
 
@@ -89,6 +114,7 @@ signals:
     void assemblyChanged();
     void highlightColorChanged();
     void useFileColorsChanged();
+    void sectionChanged();
     void cursorInViewChanged();
     void renderErrorChanged();
     // 右键单击。node 是光标下可见的零件实例的节点，点在空白处时为 -1。没有模型时不发
@@ -127,6 +153,11 @@ private:
     QPointer<AssemblyTree> m_assembly;
     QColor m_highlightColor;
     bool m_useFileColors = true;
+
+    bool m_sectionEnabled = false;
+    SectionAxis m_sectionAxis = SectionX;
+    std::array<double, 3> m_sectionPositions = {}; // 按 SectionAxis 取
+    std::array<bool, 3> m_sectionFlips = {};
 
     QPointF m_cursorPosition;
     bool m_cursorInView = false;
