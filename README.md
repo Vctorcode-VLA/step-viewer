@@ -306,3 +306,9 @@ build\windows-release\tools\make_test_assembly\make_test_assembly.exe --out buil
 ## 约定
 
 分支、提交、测试和文档规则统一见 [CLAUDE.md](CLAUDE.md)。
+
+## 许可
+
+本项目自己的代码和文档按 [MIT 许可](LICENSE)发布。
+
+应用用到的 Qt、OpenCASCADE 等第三方软件各有自己的许可，不在 MIT 许可的范围内。发布的程序里带着它们，分发时要遵守它们的许可，说明见 [packaging/第三方许可.txt](packaging/第三方许可.txt)。`tests/samples/` 下的样例由本项目的 `make_test_assembly` 生成。
