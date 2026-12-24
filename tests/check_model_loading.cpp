@@ -88,6 +88,13 @@ bool SameBytes(const std::array<double, N>& a, const std::array<double, N>& b)
     return std::memcmp(a.data(), b.data(), sizeof(a)) == 0;
 }
 
+bool SameGeometry(const PartGeometry& a, const PartGeometry& b)
+{
+    return SameBytes(a.faces, b.faces) && SameBytes(a.edges, b.edges)
+           && SameBytes(a.vertices, b.vertices) && SameBytes(a.edgePoints, b.edgePoints)
+           && SameBytes(a.faceEdgeStarts, b.faceEdgeStarts) && SameBytes(a.faceEdges, b.faceEdges);
+}
+
 bool SameNodes(const std::vector<AssemblyNode>& a, const std::vector<AssemblyNode>& b)
 {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) {
@@ -116,6 +123,8 @@ std::string FirstDifference(const LoadedModel& a, const LoadedModel& b)
             field = "indices";
         } else if (!SameBytes(p.mesh.faces, q.mesh.faces)) {
             field = "faces";
+        } else if (!SameGeometry(p.geometry, q.geometry)) {
+            field = "geometry";
         } else if (!SameBytes(p.bbox, q.bbox)) {
             field = "bbox";
         } else if (!SameBytes(p.instances, q.instances)) {

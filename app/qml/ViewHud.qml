@@ -1,4 +1,4 @@
-// 浮在视图顶部的工具条：适合窗口、文件颜色、剖切、视图定向
+// 浮在视图顶部的工具条：适合窗口、文件颜色、剖切、测量、视图定向
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,6 +9,7 @@ Rectangle {
     id: root
 
     required property ModelViewportItem viewport
+    required property MeasureTool measure
     readonly property bool menuOpen: viewMenu.visible
 
     implicitWidth: row.width + 2 * (Theme.space4 + Theme.lineWidth)
@@ -43,6 +44,13 @@ Rectangle {
             engaged: root.viewport.sectionEnabled
             tip: "剖切"
             onClicked: root.viewport.sectionEnabled = !root.viewport.sectionEnabled
+        }
+        IconButton {
+            iconName: "measure"
+            iconColor: Theme.text
+            engaged: root.measure.active
+            tip: "测量"
+            onClicked: root.measure.active = !root.measure.active
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter

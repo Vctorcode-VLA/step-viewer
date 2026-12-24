@@ -85,6 +85,12 @@ Item {
         useFileColors: AppSettings.fileColorsShown
     }
 
+    MeasureTool {
+        id: measureTool
+        document: page.document
+        assembly: assemblyTree
+    }
+
     Rectangle {
         anchors.fill: parent
         color: Theme.surface
@@ -209,6 +215,7 @@ Item {
             anchors.fill: parent
             document: page.document
             assembly: assemblyTree
+            measure: measureTool
             highlightColor: Theme.accent
             useFileColors: AppSettings.fileColorsShown
             onModelDisplayed: {
@@ -226,11 +233,18 @@ Item {
             }
         }
 
+        MeasureOverlay {
+            anchors.fill: modelView
+            visible: measureTool.active
+            measure: measureTool
+        }
+
         ViewHud {
             id: hud
             anchors { top: parent.top; topMargin: Theme.hudTop; horizontalCenter: parent.horizontalCenter }
             visible: page.document.hasModel
             viewport: modelView
+            measure: measureTool
 
             PointerShield {}
         }
@@ -246,6 +260,7 @@ Item {
         }
 
         IsolateBar {
+            id: isolateBar
             anchors {
                 top: sectionBar.visible ? sectionBar.bottom : hud.bottom
                 topMargin: Theme.space10
@@ -254,6 +269,25 @@ Item {
             visible: assemblyTree.isolating
             label: assemblyTree.isolateLabel
             onExitRequested: assemblyTree.exitIsolate()
+
+            PointerShield {}
+        }
+
+        MeasurePanel {
+            // 在视图右上角；剖切条或孤立提示条伸进这一列时让到它下面
+            function topBelow(bar) {
+                return bar.visible && bar.x + bar.width > x - Theme.space8 ? bar.y + bar.height + Theme.space10
+                                                                            : Theme.hudTop
+            }
+
+            anchors {
+                top: parent.top
+                topMargin: Math.max(topBelow(sectionBar), topBelow(isolateBar))
+                right: parent.right
+                rightMargin: Theme.hudTop
+            }
+            visible: page.document.hasModel && measureTool.active
+            measure: measureTool
 
             PointerShield {}
         }
@@ -396,7 +430,12 @@ Item {
     Shortcut {
         sequence: "Escape"
         enabled: page.canEditSelection
-        onActivated: assemblyTree.clearSelection()
+        onActivated: {
+            if (measureTool.active)
+                measureTool.active = false
+            else
+                assemblyTree.clearSelection()
+        }
     }
     Shortcut {
         sequence: "Tab"

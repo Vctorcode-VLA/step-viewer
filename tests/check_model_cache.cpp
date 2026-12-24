@@ -34,6 +34,17 @@ LoadedModel MakeModel()
     plate.faceColors = {{128, 64, 191, 255}, {}, {1, 2, 3, 255}};
     plate.instanceColors = {{}, {250, 0, 5, 255}};
     plate.meshIsClosed = true; // 销钉保持 false
+    PartGeometry& geometry = plate.geometry;
+    geometry.faces = {{SurfaceKind::Plane, 0, {0, 0, 0}, {0, 0, 1}, 0, 0},
+                      {SurfaceKind::Cone, 0, {1, 2, 3}, {0, 1, 0}, 4.5, -0.25},
+                      {}};
+    geometry.edges = {{CurveKind::Line, 0, 1, 0, 2, 0, {0, 0, 0}, {1, 0, 0}, 0, 1},
+                      {CurveKind::Circle, 1, 1, 2, 3, 0, {0.5, 0, 0}, {0, 0, 1}, 0.5, 3.125},
+                      {}};
+    geometry.vertices = {{0, 0, 0}, {1, 0, 0.1}};
+    geometry.edgePoints = {0, 1, 1, 2, 5};
+    geometry.faceEdgeStarts = {0, 2, 2, 5};
+    geometry.faceEdges = {1, 0, 2, 0, 1};
 
     ModelPart pin;
     pin.name = u8"销钉";
@@ -42,6 +53,8 @@ LoadedModel MakeModel()
     pin.mesh.indices = {0, 2, 1};
     pin.mesh.faces = {{0, 1}};
     pin.bbox = {0, 0, 0, 0.5, 0.5, 0};
+    pin.geometry.faces = {{}}; // 没有边和顶点
+    pin.geometry.faceEdgeStarts = {0, 0};
     pin.instances = {{1, 0, 0, -3, 0, 1, 0, 0.25, 0, 0, 1, 1e-3}};
 
     LoadedModel model;
@@ -65,6 +78,21 @@ bool SameFaces(const std::vector<MeshFaceRange>& a, const std::vector<MeshFaceRa
     });
 }
 
+// 两个结构里没有填充，可以按字节比较
+template <typename T>
+bool SameBytes(const std::vector<T>& a, const std::vector<T>& b)
+{
+    return a.size() == b.size()
+           && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
+}
+
+bool SameGeometry(const PartGeometry& a, const PartGeometry& b)
+{
+    return SameBytes(a.faces, b.faces) && SameBytes(a.edges, b.edges) && a.vertices == b.vertices
+           && a.edgePoints == b.edgePoints && a.faceEdgeStarts == b.faceEdgeStarts
+           && a.faceEdges == b.faceEdges;
+}
+
 bool SameNodes(const std::vector<AssemblyNode>& a, const std::vector<AssemblyNode>& b)
 {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) {
@@ -80,7 +108,8 @@ bool SameModel(const LoadedModel& a, const LoadedModel& b)
                && p.mesh.normals == q.mesh.normals && p.mesh.indices == q.mesh.indices
                && SameFaces(p.mesh.faces, q.mesh.faces) && p.bbox == q.bbox
                && p.instances == q.instances && p.faceColors == q.faceColors
-               && p.instanceColors == q.instanceColors && p.meshIsClosed == q.meshIsClosed;
+               && p.instanceColors == q.instanceColors && p.meshIsClosed == q.meshIsClosed
+               && SameGeometry(p.geometry, q.geometry);
     };
     return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(), samePart)
            && a.bbox == b.bbox && a.facesWithoutMesh == b.facesWithoutMesh
@@ -162,18 +191,28 @@ bool Check(const std::filesystem::path& directory)
         return false;
     }
 
-    // 以下按固定偏移改，布局见 model_cache.cpp 开头：头部 80 字节，长度表里每个零件 32 字节、
+    // 以下按固定偏移改，布局见 model_cache.cpp 开头：头部 80 字节，长度表里每个零件 48 字节、
     // 每个失败零件 4 字节、每个节点 20 字节
     const auto isRejectedWith = [&](std::size_t offset, std::uint32_t value, const char* title) {
         bytes = original;
         std::memcpy(bytes.data() + offset, &value, sizeof(value));
         return IsRejected(damagedFile, bytes, title);
     };
-    constexpr std::size_t kLastNode = 80 + 2 * 32 + 4 + 5 * 20;
+    constexpr std::size_t kLastNode = 80 + 2 * 48 + 4 + 5 * 20;
+    // 数据段从第一个零件开始：名称 6，包围盒 48，6 个顶点，3 个三角形，3 个面，2 个实例和各种颜色，然后是几何参数
+    constexpr std::size_t kFaces = kLastNode + 20 + 6 + 48 + 6 * 24 + 3 * 12 + 3 * 8 + 2 * 96 + 5 * 4;
+    constexpr std::size_t kEdges = kFaces + 3 * 72;
+    constexpr std::size_t kEdgePoints = kEdges + 3 * 88 + 2 * 24;
+    constexpr std::size_t kFaceEdges = kEdgePoints + 5 * 4 + 4 * 4;
     if (!isRejectedWith(80 + 4, 0xFFFFFFFF, "顶点数巨大")
         || !isRejectedWith(kLastNode + 12, 2, "叶子指向不存在的实例")
         || !isRejectedWith(kLastNode + 4, 1, "子树不连续")
-        || !isRejectedWith(80 + 28, 3, "标志的保留位不为 0")) {
+        || !isRejectedWith(80 + 28, 3, "标志的保留位不为 0")
+        || !isRejectedWith(kFaces, 6, "曲面种类超出范围")
+        || !isRejectedWith(kEdges, 3, "曲线种类超出范围")
+        || !isRejectedWith(kEdges + 4, static_cast<std::uint32_t>(-2), "边的端点序号为 -2")
+        || !isRejectedWith(kEdgePoints, 6, "折线点的顶点序号超界")
+        || !isRejectedWith(kFaceEdges, 3, "面的边表里序号超界")) {
         return false;
     }
     // 第一个零件有 3 个面、2 个实例。面颜色数改成 2、实例颜色数改成 3，文件大小不变，只有个数的核对能发现

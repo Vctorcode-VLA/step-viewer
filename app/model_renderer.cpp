@@ -43,9 +43,12 @@ QShader LoadShader(const QString& name)
     return file.open(QIODevice::ReadOnly) ? QShader::fromSerialized(file.readAll()) : QShader();
 }
 
-InstanceUniforms MakeInstanceUniforms(const std::array<double, 12>& toWorld,
-                                      const std::array<double, 3>& sceneOrigin)
+// 没有高亮的
+InstanceUniforms MakeInstanceUniforms(const ModelPart& part, std::size_t partIndex, std::size_t instance,
+                                      const std::array<double, 3>& sceneOrigin,
+                                      const ColorBytes& dominantFaceColor, bool useFileColors)
 {
+    const std::array<double, 12>& toWorld = part.instances[instance];
     InstanceUniforms uniforms = {};
     for (int row = 0; row < 3; ++row) {
         for (int column = 0; column < 3; ++column) {
@@ -55,7 +58,28 @@ InstanceUniforms MakeInstanceUniforms(const std::array<double, 12>& toWorld,
         uniforms.model[12 + row] = float(toWorld[row * 4 + 3] - sceneOrigin[row]);
     }
     uniforms.model[15] = 1.0f;
+
+    std::memcpy(uniforms.color, PartPaletteColor(partIndex), 3 * sizeof(float));
+    if (useFileColors) {
+        if (!part.instanceColors.empty() && part.instanceColors[instance][3] != 0) {
+            for (int channel = 0; channel < 3; ++channel) {
+                uniforms.color[channel] = float(part.instanceColors[instance][channel]) / 255.0f;
+            }
+        }
+        uniforms.color[3] = 1.0f;
+    }
+    const std::array<float, 3> capColor =
+        InstanceSwatchColor(part, partIndex, instance, dominantFaceColor, useFileColors);
+    std::copy(capColor.begin(), capColor.end(), uniforms.capColor);
     return uniforms;
+}
+
+void SetHighlight(InstanceUniforms& uniforms, const QColor& color, float strength)
+{
+    uniforms.highlight[0] = color.redF();
+    uniforms.highlight[1] = color.greenF();
+    uniforms.highlight[2] = color.blueF();
+    uniforms.highlight[3] = strength;
 }
 
 // 第 corner 个角点（0 到 7），minimum 和 maximum 是包围盒的两端
@@ -134,11 +158,17 @@ void ModelRenderer::synchronize(QQuickRhiItem* item)
         display.reset(); // 模型刚换，装配树还没跟上
     }
     if (m_display != display || m_highlightColor != viewport->highlightColor()
-        || m_useFileColors != viewport->useFileColors()) {
+        || m_useFileColors != viewport->useFileColors() || m_isMeasuring != viewport->isMeasuring()) {
         m_display = std::move(display);
         m_highlightColor = viewport->highlightColor();
         m_useFileColors = viewport->useFileColors();
+        m_isMeasuring = viewport->isMeasuring();
         m_instancesNeedWrite = true;
+    }
+    std::vector<FaceHighlight> faceHighlights = viewport->faceHighlights();
+    if (m_faceHighlights != faceHighlights) {
+        m_faceHighlights = std::move(faceHighlights);
+        m_highlightsNeedWrite = true;
     }
 }
 
@@ -165,8 +195,13 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
 
     if (m_instancesNeedWrite && !m_parts.empty()) {
         writeInstances(updates);
+        m_highlightsNeedWrite = true; // 槽位被清掉了；底色和强调色也可能变了
     }
     m_instancesNeedWrite = false;
+    if (m_highlightsNeedWrite && !m_parts.empty()) {
+        writeFaceHighlights(updates);
+    }
+    m_highlightsNeedWrite = false;
     const bool hasCaps = m_sectionPlane && isSectionFacingViewer();
     if (!m_parts.empty()) {
         const QMatrix4x4 view = m_camera.viewMatrix();
@@ -193,6 +228,9 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
         drawSurfaces(cb);
         if (hasCaps) {
             drawCaps(cb);
+        }
+        if (!m_faceHighlights.empty()) {
+            drawFaceHighlights(cb);
         }
     }
     cb->endPass();
@@ -235,7 +273,7 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
         m_capRectangle = createBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, kCapRectangleBytes);
     }
     m_instanceBuffer = createBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
-                                    instanceCount * m_instanceStride);
+                                    (instanceCount + kMaxFaceHighlights) * m_instanceStride);
     if (!m_cameraBuffer || !m_capRectangle || !m_instanceBuffer) {
         reportError(outOfMemory);
         return false;
@@ -341,7 +379,14 @@ bool ModelRenderer::createPipelines()
     m_capPipeline->setStencilFront(nonZero);
     m_capPipeline->setStencilBack(nonZero);
 
-    if (!m_surfacePipeline->create() || !m_parityPipeline->create() || !m_capPipeline->create()) {
+    // 与画表面时着色器和矩阵都相同，算出的深度也就相同：恰好落在看得见的表面上，不会闪烁
+    m_highlightPipeline = createPipeline(partShader, partLayout);
+    m_highlightPipeline->setDepthTest(true);
+    m_highlightPipeline->setDepthWrite(false);
+    m_highlightPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+
+    if (!m_surfacePipeline->create() || !m_parityPipeline->create() || !m_capPipeline->create()
+        || !m_highlightPipeline->create()) {
         releasePipelines();
         reportError(QStringLiteral("创建图形管线失败，无法显示模型"));
         return false;
@@ -372,29 +417,29 @@ void ModelRenderer::writeInstances(QRhiResourceUpdateBatch* updates)
     for (std::size_t partIndex = 0; partIndex < m_model->parts.size(); ++partIndex) {
         const ModelPart& part = m_model->parts[partIndex];
         for (std::size_t i = 0; i < part.instances.size(); ++i, ++index) {
-            InstanceUniforms uniforms = MakeInstanceUniforms(part.instances[i], m_sceneOrigin);
-            std::memcpy(uniforms.color, PartPaletteColor(partIndex), 3 * sizeof(float));
-            if (m_useFileColors) {
-                if (!part.instanceColors.empty() && part.instanceColors[i][3] != 0) {
-                    for (int channel = 0; channel < 3; ++channel) {
-                        uniforms.color[channel] = float(part.instanceColors[i][channel]) / 255.0f;
-                    }
-                }
-                uniforms.color[3] = 1.0f;
-            }
-            const std::array<float, 3> capColor =
-                InstanceSwatchColor(part, partIndex, i, m_parts[partIndex].dominantFaceColor, m_useFileColors);
-            std::copy(capColor.begin(), capColor.end(), uniforms.capColor);
-            if (m_display && (m_display->flags[index] & InstanceSelected)) {
-                uniforms.highlight[0] = m_highlightColor.redF();
-                uniforms.highlight[1] = m_highlightColor.greenF();
-                uniforms.highlight[2] = m_highlightColor.blueF();
-                uniforms.highlight[3] = 1.0f;
+            InstanceUniforms uniforms = MakeInstanceUniforms(
+                part, partIndex, i, m_sceneOrigin, m_parts[partIndex].dominantFaceColor, m_useFileColors);
+            if (!m_isMeasuring && m_display && (m_display->flags[index] & InstanceSelected)) {
+                SetHighlight(uniforms, m_highlightColor, 1.0f);
             }
             std::memcpy(data.data() + index * m_instanceStride, &uniforms, sizeof(uniforms));
         }
     }
     updates->updateDynamicBuffer(m_instanceBuffer.get(), 0, data);
+}
+
+void ModelRenderer::writeFaceHighlights(QRhiResourceUpdateBatch* updates) const
+{
+    std::uint32_t slot = std::uint32_t(m_instanceBounds.size()); // 接在全部实例之后
+    for (const FaceHighlight& highlight : m_faceHighlights) {
+        InstanceUniforms uniforms =
+            MakeInstanceUniforms(m_model->parts[highlight.part], highlight.part, highlight.instance,
+                                 m_sceneOrigin, m_parts[highlight.part].dominantFaceColor, m_useFileColors);
+        SetHighlight(uniforms, m_highlightColor, highlight.strength);
+        updates->updateDynamicBuffer(m_instanceBuffer.get(), slot * m_instanceStride, sizeof(uniforms),
+                                     &uniforms);
+        ++slot;
+    }
 }
 
 bool ModelRenderer::isHidden(std::uint32_t instance) const
@@ -555,6 +600,24 @@ void ModelRenderer::drawCaps(QRhiCommandBuffer* cb) const
     }
 }
 
+void ModelRenderer::drawFaceHighlights(QRhiCommandBuffer* cb) const
+{
+    const QSize size = renderTarget()->pixelSize();
+    cb->setGraphicsPipeline(m_highlightPipeline.get());
+    cb->setViewport(QRhiViewport(0, 0, float(size.width()), float(size.height())));
+    std::uint32_t slot = std::uint32_t(m_instanceBounds.size());
+    for (const FaceHighlight& highlight : m_faceHighlights) {
+        const PartBuffers& part = m_parts[highlight.part];
+        const MeshFaceRange& face = m_model->parts[highlight.part].mesh.faces[highlight.face];
+        if (!isHidden(part.firstInstance + std::uint32_t(highlight.instance))) {
+            setPartInput(cb, part);
+            setInstance(cb, slot);
+            cb->drawIndexed(face.triangleCount * 3, 1, face.firstTriangle * 3);
+        }
+        ++slot;
+    }
+}
+
 QRhiScissor ModelRenderer::screenBounds(std::uint32_t instance, const QMatrix4x4& viewProjection) const
 {
     // viewProjection 是 OpenGL 约定，Y 向上；QRhiScissor 的原点也在左下角
@@ -588,6 +651,7 @@ void ModelRenderer::releasePipelines()
     m_surfacePipeline.reset();
     m_parityPipeline.reset();
     m_capPipeline.reset();
+    m_highlightPipeline.reset();
 }
 
 void ModelRenderer::releaseModelBuffers()

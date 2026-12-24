@@ -4,8 +4,10 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <QColor>
 #include <QList>
@@ -14,8 +16,10 @@
 #include <QQuickRhiItem>
 #include <QSharedPointer>
 #include <QString>
+#include <QTimer>
 
 #include "app/assembly_tree.h"
+#include "app/measure_tool.h"
 #include "app/step_document.h"
 #include "app/viewport_camera.h"
 #include "core/model_picking.h"
@@ -26,7 +30,9 @@ class ModelViewportItem : public QQuickRhiItem {
     Q_PROPERTY(StepDocument* document READ document WRITE setDocument NOTIFY documentChanged)
     // 选中、隐藏的状态从这里取，点选的结果也交给它。要与视图用同一个 document
     Q_PROPERTY(AssemblyTree* assembly READ assembly WRITE setAssembly NOTIFY assemblyChanged)
-    Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged) // 选中零件的颜色
+    // 测量打开时，左键单击和悬停的对象交给它，不再选零件。要与视图用同一个 document
+    Q_PROPERTY(MeasureTool* measure READ measure WRITE setMeasure NOTIFY measureChanged)
+    Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged) // 选中零件和测量对象的颜色
     // 按文件里的颜色显示；为 false 时按零件区分，一律用调色板
     Q_PROPERTY(bool useFileColors READ useFileColors WRITE setUseFileColors NOTIFY useFileColorsChanged)
     // 剖切：用一个垂直于坐标轴的平面切开模型。三个方向各自记住位置和是否反向，换模型时全部复原
@@ -63,6 +69,8 @@ public:
     void setDocument(StepDocument* document);
     AssemblyTree* assembly() const { return m_assembly; }
     void setAssembly(AssemblyTree* assembly);
+    MeasureTool* measure() const { return m_measure; }
+    void setMeasure(MeasureTool* measure);
     QColor highlightColor() const { return m_highlightColor; }
     void setHighlightColor(const QColor& color);
     bool useFileColors() const { return m_useFileColors; }
@@ -103,6 +111,11 @@ public:
     {
         return m_assembly ? m_assembly->display() : nullptr;
     }
+    bool isMeasuring() const { return m_measure && m_measure->active(); }
+    std::vector<FaceHighlight> faceHighlights() const
+    {
+        return m_measure ? m_measure->faceHighlights(m_model) : std::vector<FaceHighlight>();
+    }
     // 实际使用的剖切面，世界坐标；剖切关着或没有模型时为空。绘制和点选都用它，不要再加偏移：
     // 它比 sectionPosition 向保留的一侧挪了一点，与显示位置重合的平面因此一律算被切掉，不会出斑点
     std::optional<ClipPlane> sectionPlane() const;
@@ -112,6 +125,7 @@ public:
 signals:
     void documentChanged();
     void assemblyChanged();
+    void measureChanged();
     void highlightColorChanged();
     void useFileColorsChanged();
     void sectionChanged();
@@ -139,9 +153,17 @@ protected:
 
 private:
     void showDocumentModel();
+    void showCamera(); // m_camera 或模型变化后调用：重画，并把相机交给 m_measure
+    void scheduleHoverUpdate(); // 光标下的对象可能变了；没有在测量时什么也不做
+    void updateHover();
     void setCursorInView(bool isInside);
     // 屏幕上这一点最近的零件实例，只在隐藏的或只在可见的里找
     std::optional<PickHit> pickAt(const QPointF& position, bool amongHidden) const;
+    // 屏幕上这一点的测量对象，只在可见的里找
+    std::optional<EntityHit> pickEntityAt(const QPointF& position) const;
+    ViewRay worldRayThrough(const QPointF& position) const;
+    // 点选的候选条件：只要隐藏的或只要可见的。没有模型、或装配树还没跟上时为空
+    std::function<bool(std::size_t part, std::size_t instance)> pickCandidates(bool amongHidden) const;
 
     QPointer<StepDocument> m_document;
     std::shared_ptr<const LoadedModel> m_model;
@@ -151,6 +173,8 @@ private:
     QList<QSharedPointer<QQuickItemGrabResult>> m_pendingGrabs; // 还没抓完的，抓完之前不能销毁
 
     QPointer<AssemblyTree> m_assembly;
+    QPointer<MeasureTool> m_measure;
+    QTimer m_hoverTimer; // 间隔为 0：一轮事件里的多次变化合并成一次点选
     QColor m_highlightColor;
     bool m_useFileColors = true;
 

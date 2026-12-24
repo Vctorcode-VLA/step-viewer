@@ -88,9 +88,8 @@ void AppendIndices(const FaceMesh& mesh,
     }
 }
 
-MeshData ExtractMesh(const TopoDS_Shape& shape)
+MeshData ExtractMesh(const ShapeFaceMeshes& source)
 {
-    const ShapeFaceMeshes source = CollectFaceMeshes(shape);
     MeshData result;
     result.positions.reserve(std::size_t{3} * source.vertexCount);
     result.normals.reserve(std::size_t{3} * source.vertexCount);

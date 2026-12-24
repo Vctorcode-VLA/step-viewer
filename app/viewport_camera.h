@@ -41,11 +41,13 @@ public:
     QPointF viewportCenter() const;
     // 屏幕上的一点对应的视线，起点在整个模型之前。与 setSceneBounds() 同一个坐标系
     ViewRay rayThrough(const QPointF& position) const;
+    // 场景坐标投影到屏幕上，与 rayThrough() 互逆
+    QPointF project(const QVector3D& scenePoint) const;
+    float worldPerPixel() const; // 屏幕上一个像素对应的世界长度
     QMatrix4x4 viewMatrix() const;
     QMatrix4x4 projectionMatrix() const; // OpenGL 约定，用于绘制时要先乘 QRhi::clipSpaceCorrMatrix()
 
 private:
-    float worldPerPixel() const;
     // 当前朝向下，恰好容下半边长为 halfExtent 的包围盒的视图高度
     float heightToContain(const QVector3D& halfExtent) const;
     // 视图平面内的像素位移换算成世界位移

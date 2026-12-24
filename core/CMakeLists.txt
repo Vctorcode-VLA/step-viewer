@@ -1,17 +1,19 @@
 # 界面程序和命令行工具共用的内核代码，不依赖界面，也不依赖 tools/
-# 界面代码只包含 mesh_data.h、model_loader.h、model_cache.h 和 model_picking.h，这四个头文件不得包含 OpenCASCADE 头文件
+# 界面代码只包含 mesh_data.h、part_geometry.h、model_loader.h、model_cache.h、model_picking.h 和 measurement.h，这六个头文件不得包含 OpenCASCADE 头文件
 add_library(step_core STATIC
     assembly_nodes.cpp
     assembly_parts.cpp
     face_area.cpp
     face_mesh.cpp
     large_block_cache.cpp
+    measurement.cpp
     mesh_closure.cpp
     mesh_file.cpp
     model_cache.cpp
     model_loader.cpp
     model_picking.cpp
     part_convert.cpp
+    part_geometry_extract.cpp
     part_processing.cpp
     step_reader.cpp)
 target_include_directories(step_core PUBLIC ${PROJECT_SOURCE_DIR})

@@ -163,6 +163,12 @@ int AssemblyTree::nodeForInstance(std::size_t part, std::size_t instance) const
     return m_state.nodeForInstance(part, instance);
 }
 
+QString AssemblyTree::instanceLabel(std::size_t part, std::size_t instance) const
+{
+    const AssemblyRow& row = m_nodeRows[nodeForInstance(part, instance)];
+    return row.occurrence > 0 ? row.name + QStringLiteral("<%1>").arg(row.occurrence) : row.name;
+}
+
 void AssemblyTree::selectInstance(std::size_t part, std::size_t instance, bool toggle)
 {
     const int node = nodeForInstance(part, instance);

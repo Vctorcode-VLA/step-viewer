@@ -105,9 +105,7 @@ void ViewportCamera::rotateAroundScreenAxis(const QVector3D& axis, float degrees
 
 void ViewportCamera::roll(const QPointF& from, const QPointF& to)
 {
-    const QVector3D centerInView = m_worldToView.rotatedVector(m_sceneCenter - m_target);
-    const QPointF center = viewportCenter()
-        + QPointF(centerInView.x(), -centerInView.y()) / double(worldPerPixel());
+    const QPointF center = project(m_sceneCenter);
     const QLineF before(center, from);
     const QLineF after(center, to);
     if (before.length() < kMinRollRadius || after.length() < kMinRollRadius) {
@@ -153,6 +151,12 @@ ViewRay ViewportCamera::rayThrough(const QPointF& position) const
         ray.direction[axis] = -double(towardViewer[axis]);
     }
     return ray;
+}
+
+QPointF ViewportCamera::project(const QVector3D& scenePoint) const
+{
+    const QVector3D inView = m_worldToView.rotatedVector(scenePoint - m_target);
+    return viewportCenter() + QPointF(inView.x(), -inView.y()) / double(worldPerPixel());
 }
 
 QMatrix4x4 ViewportCamera::viewMatrix() const

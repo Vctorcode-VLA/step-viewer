@@ -111,6 +111,7 @@ public:
     // 以下给三维视图用。part 和 instance 必须是当前模型里的
     std::shared_ptr<const InstanceDisplay> display() const { return m_display; } // 没有模型时为空
     int nodeForInstance(std::size_t part, std::size_t instance) const;
+    QString instanceLabel(std::size_t part, std::size_t instance) const; // 与树上那一行相同，例如“名称<2>”
     // 在模型上点选：另外展开它的各级上级，并请求滚动到它
     void selectInstance(std::size_t part, std::size_t instance, bool toggle);
     void setInstanceHidden(std::size_t part, std::size_t instance, bool hidden);

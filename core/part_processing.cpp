@@ -27,6 +27,7 @@
 #include "core/load_cancel.h"
 #include "core/mesh_closure.h"
 #include "core/part_convert.h"
+#include "core/part_geometry_extract.h"
 
 namespace {
 
@@ -36,17 +37,20 @@ constexpr MeshLevel kDisplayLevel = kMeshLevels[1]; // 中等
 // 用 pthread 是因为 std::thread 不能设置栈的大小；Qt 自带的 MinGW 和安卓 NDK 都提供它
 constexpr std::size_t kWorkerStackBytes = std::size_t{16} * 1024 * 1024;
 
-// 返回后 shape 上不残留网格。facesWithoutMesh 得到 MeshPart 的返回值。
+// 返回后 shape 上不残留网格。facesWithoutMesh 得到 MeshPart 的返回值，geometry 得到测量用的几何参数。
 MeshData MeshForDisplay(const TopoDS_Shape& shape,
                         const std::array<double, 6>& bbox,
                         std::uint32_t& facesWithoutMesh,
+                        PartGeometry& geometry,
                         const std::atomic<bool>* cancelRequested)
 {
     // STEP 文件可以自带三角剖分，先清掉，免得被直接沿用
     BRepTools::Clean(shape);
     try {
         facesWithoutMesh = MeshPart(shape, bbox, kDisplayLevel, cancelRequested);
-        MeshData mesh = ExtractMesh(shape);
+        const ShapeFaceMeshes faces = CollectFaceMeshes(shape);
+        MeshData mesh = ExtractMesh(faces);
+        geometry = ExtractPartGeometry(shape, faces); // 边的折线取自网格，要在清掉之前
         BRepTools::Clean(shape);
         return mesh;
     } catch (...) {
@@ -67,6 +71,7 @@ std::uint64_t CountFaces(const TopoDS_Shape& shape)
 struct PartResult {
     std::array<double, 6> bbox = {};
     MeshData mesh; // 没有三角形表示失败
+    PartGeometry geometry;
     std::uint32_t facesWithoutMesh = 0;
     bool meshIsClosed = false;
 };
@@ -184,8 +189,11 @@ private:
         try {
             result.bbox = PartBounds(shape, options_.cancelRequested);
             ThrowIfCancelled(options_.cancelRequested);
-            result.mesh = MeshForDisplay(
-                shape, result.bbox, result.facesWithoutMesh, options_.cancelRequested);
+            result.mesh = MeshForDisplay(shape,
+                                         result.bbox,
+                                         result.facesWithoutMesh,
+                                         result.geometry,
+                                         options_.cancelRequested);
             result.meshIsClosed = IsClosedMesh(result.mesh);
         } catch (const LoadCancelled&) {
             throw;
@@ -328,6 +336,7 @@ LoadedModel ProcessParts(const SourceModel& source, const LoadOptions& options)
         ModelPart part;
         part.name = sourcePart.name;
         part.mesh = std::move(result.mesh);
+        part.geometry = std::move(result.geometry);
         part.bbox = result.bbox;
         part.meshIsClosed = result.meshIsClosed;
         for (const TopLoc_Location& instance : sourcePart.instances) {

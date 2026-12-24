@@ -26,6 +26,11 @@ QtObject {
     readonly property color shadowNear: dark ? Qt.rgba(0, 0, 0, 0.4) : Qt.rgba(20 / 255, 28 / 255, 40 / 255, 0.10)
     readonly property color scrim: dark ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(20 / 255, 28 / 255, 40 / 255, 0.28)
 
+    // 测量里 X、Y、Z 三个方向
+    readonly property color axisX: dark ? "#F0776B" : "#D0483C"
+    readonly property color axisY: dark ? "#5CC98A" : "#2F9E5B"
+    readonly property color axisZ: dark ? "#6FA5F7" : "#2F6FDB"
+
     // 强调色预设：浅色主题、深色主题
     readonly property var accents: [
         { key: "blue", name: "钢蓝", light: "#2563C9", dark: "#6CA0F6" },
@@ -181,6 +186,35 @@ QtObject {
     readonly property real sliderThumbBorder: 1.5
     readonly property int numberBoxWidth: 92
     readonly property int unitGap: 5 // 数字和单位之间
+
+    // ------------------------------------------------------------ 测量面板
+    readonly property int measurePanelWidth: 264
+    readonly property int measurePanelPadding: 12
+    readonly property int measureRowHeight: 26 // 标题行和所选对象的行
+    readonly property int resultHeight: 24
+    readonly property int resultPrimaryHeight: 30
+    readonly property int resultUnitWidth: 22
+    readonly property int resultGap: 5 // 名称、数值、单位之间
+    readonly property int swatchSize: 8
+    readonly property int swatchRadius: 2
+    readonly property int swatchGap: 7
+    readonly property int tagHeight: 18
+    readonly property int tagPadding: 7
+    readonly property int hintLine: 18
+
+    // ------------------------------------------------------------ 模型上的测量标记。MeasureTool 里标记的偏移按序号和标签的尺寸定
+    readonly property real dimensionWidth: 1.5
+    readonly property real guideWidth: 1 // 延伸线和轴线
+    readonly property real measureEdgeWidth: 3 // 所选和悬停的边
+    readonly property real componentWidth: 2.3 // X、Y、Z 三段分量
+    readonly property real measureHoverOpacity: 0.55
+    readonly property var extensionDashes: [4, 2] // 虚线和点划线的长度是线宽的倍数
+    readonly property var axisDashes: [8, 2, 2, 2]
+    readonly property int measureDotSize: 7
+    readonly property real measureDotBorder: 1.5
+    readonly property int badgeSize: 18
+    readonly property int valueLabelHeight: 20
+    readonly property int valueLabelPadding: 6
 
     readonly property int hudTop: 14
     readonly property int loadingWidth: 440

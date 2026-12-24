@@ -15,6 +15,7 @@
 #include <rhi/qrhi.h>
 
 #include "app/assembly_state.h"
+#include "app/measure_tool.h"
 #include "app/model_viewport_item.h"
 #include "app/viewport_camera.h"
 #include "core/model_loader.h"
@@ -51,7 +52,8 @@ private:
     bool createPipelines();
     std::unique_ptr<QRhiGraphicsPipeline> createPipeline(const QString& vertexShader,
                                                          const QRhiVertexInputLayout& layout) const;
-    void writeInstances(QRhiResourceUpdateBatch* updates); // 整个重写 m_instanceBuffer
+    void writeInstances(QRhiResourceUpdateBatch* updates); // 整个重写 m_instanceBuffer，末尾的高亮槽位清零
+    void writeFaceHighlights(QRhiResourceUpdateBatch* updates) const; // 写 m_instanceBuffer 末尾的槽位
     void writeCapRectangle(QRhiResourceUpdateBatch* updates) const; // 剖切打开时才能调用
     SceneBounds makeSceneBounds(const std::array<double, 6>& bbox,
                                 const std::array<double, 12>& toWorld) const;
@@ -62,6 +64,7 @@ private:
     void setInstance(QRhiCommandBuffer* cb, std::uint32_t instance) const;
     void drawSurfaces(QRhiCommandBuffer* cb) const;
     void drawCaps(QRhiCommandBuffer* cb) const; // 每个被切开的实例的截面
+    void drawFaceHighlights(QRhiCommandBuffer* cb) const;
     // 实例在屏幕上的范围，四周多留一点；完全在视图外时宽或高为 0
     QRhiScissor screenBounds(std::uint32_t instance, const QMatrix4x4& viewProjection) const;
     void releaseModelBuffers();
@@ -80,18 +83,22 @@ private:
     std::shared_ptr<const InstanceDisplay> m_display; // 只存 m_model 的；为空时全部可见、没有选中
     QColor m_highlightColor;
     bool m_useFileColors = true;
+    bool m_isMeasuring = false; // 测量时不画选中零件的高亮
+    std::vector<FaceHighlight> m_faceHighlights; // 只存 m_model 的，最多 kMaxFaceHighlights 个
     bool m_instancesNeedWrite = false;
+    bool m_highlightsNeedWrite = false;
     std::optional<ClipPlane> m_sectionPlane; // 场景坐标；剖切关着时为空
 
     std::vector<PartBuffers> m_parts;
     std::vector<SceneBounds> m_instanceBounds; // 与 InstanceDisplay::flags 同序
     std::unique_ptr<QRhiBuffer> m_cameraBuffer;
-    std::unique_ptr<QRhiBuffer> m_instanceBuffer;
+    std::unique_ptr<QRhiBuffer> m_instanceBuffer; // 全部实例，之后是 kMaxFaceHighlights 个面高亮的槽位
     std::uint32_t m_instanceStride = 0;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
     std::unique_ptr<QRhiBuffer> m_capRectangle; // 剖切面上的矩形，4 个顶点，场景坐标
-    // 三条一起创建、一起作废
+    // 四条一起创建、一起作废
     std::unique_ptr<QRhiGraphicsPipeline> m_surfacePipeline;
     std::unique_ptr<QRhiGraphicsPipeline> m_parityPipeline; // 只写模板：视线穿过表面的次数是奇数还是偶数
     std::unique_ptr<QRhiGraphicsPipeline> m_capPipeline;    // 在模板不为 0 的地方画截面，并把模板清回 0
+    std::unique_ptr<QRhiGraphicsPipeline> m_highlightPipeline; // 在已画好的表面上重画要变色的面
 };

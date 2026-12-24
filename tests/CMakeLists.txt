@@ -28,6 +28,13 @@ add_test(NAME assembly_nodes_follow_removed_parts COMMAND check_model_loading no
 add_test(NAME model_loader_resolves_colors
     COMMAND check_model_loading colors ${CMAKE_CURRENT_BINARY_DIR}/colored_assembly.step)
 
+# 测量用的几何参数：小样例和现造的圆锥、球、圆环
+add_executable(check_part_geometry check_part_geometry.cpp)
+target_link_libraries(check_part_geometry PRIVATE
+    step_core tools_common TKPrim TKBRep TKG3d TKG2d TKMath TKernel)
+
+add_test(NAME part_geometry_extraction COMMAND check_part_geometry ${small_assembly})
+
 # 缓存文件的读写，不需要 STEP 文件
 add_executable(check_model_cache check_model_cache.cpp)
 target_link_libraries(check_model_cache PRIVATE step_core tools_common)
@@ -40,6 +47,12 @@ add_executable(check_model_picking check_model_picking.cpp)
 target_link_libraries(check_model_picking PRIVATE step_core tools_common)
 
 add_test(NAME model_picking COMMAND check_model_picking)
+
+# 测量的数值和顺序，不需要 STEP 文件
+add_executable(check_measurement check_measurement.cpp)
+target_link_libraries(check_measurement PRIVATE step_core tools_common)
+
+add_test(NAME measurement COMMAND check_measurement)
 
 # 装配树的选择、隐藏和孤立，不需要 STEP 文件，也不依赖 Qt
 add_executable(check_assembly_state check_assembly_state.cpp ${PROJECT_SOURCE_DIR}/app/assembly_state.cpp)

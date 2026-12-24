@@ -11,12 +11,14 @@
 #include <vector>
 
 #include "core/mesh_data.h"
+#include "core/part_geometry.h"
 
 using ColorBytes = std::array<std::uint8_t, 4>; // sRGB 的红、绿、蓝，是否有颜色（255 或 0）
 
 struct ModelPart {
     std::string name;                // UTF-8，可能为空
     MeshData mesh;                   // 中等一级，零件自身坐标系
+    PartGeometry geometry;           // 测量用的精确几何参数，geometry.faces 与 mesh.faces 一一对应
     std::array<double, 6> bbox = {}; // 零件自身坐标系，xmin ymin zmin xmax ymax zmax
     // 各实例从零件自身坐标系到世界坐标系的 3x4 矩阵，行主序，第 4 列是平移
     std::vector<std::array<double, 12>> instances;

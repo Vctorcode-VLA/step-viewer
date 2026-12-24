@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include <QGuiApplication>
@@ -25,6 +26,8 @@ constexpr qreal kMinPinchDistance = 1.0;
 constexpr float kDragPixelsPerDoubling = 150.0f; // Shift + 中键拖动这么远，放大或缩小一倍
 constexpr qreal kPanStepRatio = 0.1; // 键盘平移一步占视图短边的比例
 constexpr double kSectionOffsetRatio = 1e-5; // 剖切面的偏移占模型包围盒对角线一半的比例
+constexpr double kVertexSnapPixels = 8.0; // 测量时光标离顶点、离边这么近就取它，否则取面
+constexpr double kEdgeSnapPixels = 6.0;
 constexpr QSize kMaxThumbnailSize(640, 400);
 constexpr double kThumbnailMarginRatio = 0.04; // 模型四周留的边，占它长边的比例
 
@@ -76,6 +79,10 @@ ModelViewportItem::ModelViewportItem(QQuickItem* parent) : QQuickRhiItem(parent)
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
     setAcceptHoverEvents(true);
     setAcceptTouchEvents(true);
+    m_hoverTimer.setSingleShot(true);
+    m_hoverTimer.setInterval(0);
+    connect(&m_hoverTimer, &QTimer::timeout, this, &ModelViewportItem::updateHover);
+    connect(this, &ModelViewportItem::sectionChanged, this, &ModelViewportItem::scheduleHoverUpdate);
 }
 
 void ModelViewportItem::setDocument(StepDocument* document)
@@ -105,9 +112,28 @@ void ModelViewportItem::setAssembly(AssemblyTree* assembly)
     m_assembly = assembly;
     if (m_assembly) {
         connect(m_assembly, &AssemblyTree::displayChanged, this, &ModelViewportItem::update);
+        connect(m_assembly, &AssemblyTree::displayChanged, this, &ModelViewportItem::scheduleHoverUpdate);
     }
     update();
     emit assemblyChanged();
+}
+
+void ModelViewportItem::setMeasure(MeasureTool* measure)
+{
+    if (m_measure == measure) {
+        return;
+    }
+    if (m_measure) {
+        disconnect(m_measure, nullptr, this, nullptr);
+    }
+    m_measure = measure;
+    if (m_measure) {
+        connect(m_measure, &MeasureTool::activeChanged, this, &ModelViewportItem::update);
+        connect(m_measure, &MeasureTool::activeChanged, this, &ModelViewportItem::scheduleHoverUpdate);
+        connect(m_measure, &MeasureTool::faceHighlightsChanged, this, &ModelViewportItem::update);
+    }
+    showCamera();
+    emit measureChanged();
 }
 
 void ModelViewportItem::setHighlightColor(const QColor& color)
@@ -193,7 +219,7 @@ void ModelViewportItem::setRenderError(const QString& error)
 void ModelViewportItem::fitToView()
 {
     m_camera.fitToView();
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::showStandardView(ViewDirection direction)
@@ -207,20 +233,20 @@ void ModelViewportItem::turnView(qreal rightDegrees, qreal upDegrees, qreal roll
     m_camera.rotateAroundScreenAxis(QVector3D(0.0f, 1.0f, 0.0f), float(rightDegrees));
     m_camera.rotateAroundScreenAxis(QVector3D(-1.0f, 0.0f, 0.0f), float(upDegrees));
     m_camera.rotateAroundScreenAxis(QVector3D(0.0f, 0.0f, 1.0f), float(rollDegrees));
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::panViewByStep(int right, int up)
 {
     const qreal step = kPanStepRatio * std::min(width(), height());
     m_camera.pan(QPointF(right * step, -up * step));
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::zoomViewByStep(int steps)
 {
     m_camera.zoomAt(m_camera.viewportCenter(), std::pow(kZoomPerStep, float(steps)));
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::hideUnderCursor()
@@ -278,7 +304,7 @@ void ModelViewportItem::zoomToSelection()
     }
     m_camera.fitToBounds(QVector3D(float(minimum[0]), float(minimum[1]), float(minimum[2])),
                          QVector3D(float(maximum[0]), float(maximum[1]), float(maximum[2])));
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::saveThumbnail(const QString& pngFile)
@@ -325,7 +351,7 @@ void ModelViewportItem::showDocumentModel()
         m_camera.setStandardView(StandardView::Isometric);
         m_camera.fitToView();
     }
-    update();
+    showCamera();
     emit sectionChanged();
 }
 
@@ -338,22 +364,83 @@ void ModelViewportItem::geometryChange(const QRectF& newGeometry, const QRectF& 
 {
     QQuickRhiItem::geometryChange(newGeometry, oldGeometry);
     m_camera.setViewportSize(newGeometry.size());
+    showCamera();
+}
+
+void ModelViewportItem::showCamera()
+{
     update();
+    if (m_measure) {
+        m_measure->setView(m_model, m_camera, m_sceneOrigin);
+    }
+    scheduleHoverUpdate();
+}
+
+void ModelViewportItem::scheduleHoverUpdate()
+{
+    if (isMeasuring() && !m_hoverTimer.isActive()) {
+        m_hoverTimer.start();
+    }
+}
+
+void ModelViewportItem::updateHover()
+{
+    if (!isMeasuring()) {
+        return; // 排队期间关掉了
+    }
+    const bool isDraggingView = QGuiApplication::mouseButtons() & Qt::MiddleButton;
+    const bool canHover = m_cursorInView && !isDraggingView;
+    m_measure->setHover(m_model, canHover ? pickEntityAt(m_cursorPosition) : std::nullopt);
 }
 
 void ModelViewportItem::setCursorInView(bool isInside)
 {
     if (m_cursorInView != isInside) {
         m_cursorInView = isInside;
+        scheduleHoverUpdate();
         emit cursorInViewChanged();
     }
 }
 
 std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool amongHidden) const
 {
+    const auto isCandidate = pickCandidates(amongHidden);
+    if (!isCandidate) {
+        return std::nullopt;
+    }
+    const ViewRay ray = worldRayThrough(position);
+    const std::optional<ClipPlane> clip = sectionPlane();
+    return PickInstance(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr);
+}
+
+std::optional<EntityHit> ModelViewportItem::pickEntityAt(const QPointF& position) const
+{
+    const auto isCandidate = pickCandidates(false);
+    if (!isCandidate) {
+        return std::nullopt;
+    }
+    const ViewRay ray = worldRayThrough(position);
+    const std::optional<ClipPlane> clip = sectionPlane();
+    const double worldPerPixel = m_camera.worldPerPixel();
+    return PickEntity(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr,
+                      kVertexSnapPixels * worldPerPixel, kEdgeSnapPixels * worldPerPixel);
+}
+
+ViewRay ModelViewportItem::worldRayThrough(const QPointF& position) const
+{
+    ViewRay ray = m_camera.rayThrough(position);
+    for (int axis = 0; axis < 3; ++axis) {
+        ray.origin[axis] += m_sceneOrigin[axis]; // 场景坐标换回世界坐标
+    }
+    return ray;
+}
+
+std::function<bool(std::size_t part, std::size_t instance)>
+ModelViewportItem::pickCandidates(bool amongHidden) const
+{
     const std::shared_ptr<const InstanceDisplay> display = instanceDisplay();
     if (!m_model || !display || display->model != m_model) {
-        return std::nullopt;
+        return nullptr;
     }
     std::vector<std::size_t> firstInstances; // 各零件的第一个实例在 flags 里的序号
     firstInstances.reserve(m_model->parts.size());
@@ -362,16 +449,11 @@ std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool a
         firstInstances.push_back(instanceCount);
         instanceCount += part.instances.size();
     }
-    ViewRay ray = m_camera.rayThrough(position);
-    for (int axis = 0; axis < 3; ++axis) {
-        ray.origin[axis] += m_sceneOrigin[axis]; // 场景坐标换回世界坐标
-    }
-    const auto isCandidate = [&](std::size_t part, std::size_t instance) {
+    return [display, firstInstances = std::move(firstInstances), amongHidden](std::size_t part,
+                                                                              std::size_t instance) {
         const bool isHidden = display->flags[firstInstances[part] + instance] & InstanceHidden;
         return isHidden == amongHidden;
     };
-    const std::optional<ClipPlane> clip = sectionPlane();
-    return PickInstance(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr);
 }
 
 void ModelViewportItem::mousePressEvent(QMouseEvent* event)
@@ -383,6 +465,7 @@ void ModelViewportItem::mousePressEvent(QMouseEvent* event)
     m_clickButton = event->buttons() == event->button() ? event->button() : Qt::NoButton;
     if (event->button() == Qt::MiddleButton) {
         m_lastMousePosition = event->position();
+        scheduleHoverUpdate(); // 拖动视图时没有悬停
     }
     event->accept();
 }
@@ -391,6 +474,7 @@ void ModelViewportItem::mouseMoveEvent(QMouseEvent* event)
 {
     const QPointF position = event->position();
     m_cursorPosition = position;
+    scheduleHoverUpdate();
     if (!(event->buttons() & Qt::MiddleButton)) {
         return;
     }
@@ -407,7 +491,7 @@ void ModelViewportItem::mouseMoveEvent(QMouseEvent* event)
         m_camera.rotate(delta);
     }
     m_lastMousePosition = position;
-    update();
+    showCamera();
 }
 
 void ModelViewportItem::mouseDoubleClickEvent(QMouseEvent* event)
@@ -422,6 +506,7 @@ void ModelViewportItem::mouseDoubleClickEvent(QMouseEvent* event)
 void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
 {
     event->accept();
+    scheduleHoverUpdate(); // 松开中键后恢复悬停
     if (event->button() != m_clickButton) {
         return;
     }
@@ -430,7 +515,9 @@ void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
     if (!m_model || moved > QGuiApplication::styleHints()->startDragDistance()) {
         return;
     }
-    if (event->button() == Qt::LeftButton && m_assembly) {
+    if (event->button() == Qt::LeftButton && isMeasuring()) {
+        m_measure->click(m_model, pickEntityAt(event->position()));
+    } else if (event->button() == Qt::LeftButton && m_assembly) {
         const bool isToggle = event->modifiers() & Qt::ControlModifier;
         if (const std::optional<PickHit> hit = pickAt(event->position(), false)) {
             m_assembly->selectInstance(hit->part, hit->instance, isToggle);
@@ -448,12 +535,14 @@ void ModelViewportItem::hoverEnterEvent(QHoverEvent* event)
 {
     m_cursorPosition = event->position();
     setCursorInView(true);
+    scheduleHoverUpdate();
 }
 
 void ModelViewportItem::hoverMoveEvent(QHoverEvent* event)
 {
     m_cursorPosition = event->position();
     setCursorInView(true);
+    scheduleHoverUpdate();
 }
 
 void ModelViewportItem::hoverLeaveEvent(QHoverEvent*)
@@ -470,7 +559,7 @@ void ModelViewportItem::wheelEvent(QWheelEvent* event)
     }
     // 与 SolidWorks 默认一致：向前滚缩小，向后滚放大
     m_camera.zoomAt(event->position(), std::pow(kZoomPerStep, -float(angle) / kWheelStep));
-    update();
+    showCamera();
     event->accept();
 }
 
@@ -502,10 +591,10 @@ void ModelViewportItem::touchEvent(QTouchEvent* event)
             if (oldDistance > kMinPinchDistance && newDistance > kMinPinchDistance) {
                 m_camera.zoomAt(newCenter, float(newDistance / oldDistance));
             }
-            update();
+            showCamera();
         } else if (!m_touchRotationBlocked) {
             m_camera.rotate(positions[0] - m_touchPositions[0]);
-            update();
+            showCamera();
         }
     }
     m_touchIds = ids;

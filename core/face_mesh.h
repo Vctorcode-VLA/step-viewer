@@ -37,5 +37,5 @@ void AppendIndices(const FaceMesh& mesh,
                    std::uint32_t firstVertex,
                    std::vector<std::uint32_t>& values);
 
-// 把 shape 上已有的三角剖分复制成内存网格，失败情形与 CollectFaceMeshes 相同。
-MeshData ExtractMesh(const TopoDS_Shape& shape);
+// 把各面的三角剖分复制成内存网格。
+MeshData ExtractMesh(const ShapeFaceMeshes& source);

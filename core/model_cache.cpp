@@ -3,16 +3,21 @@
 //         uint32 节点数 N，uint64 facesWithoutMesh，float64 整体包围盒 x6
 //   长度表：P 条 (uint32 名称字节数, uint32 顶点数 V, uint32 三角形数 T, uint32 面数 F, uint32 实例数 I,
 //                 uint32 面颜色数 A（0 或 F）, uint32 实例颜色数 B（0 或 I），
-//                 uint32 标志：位 0 是网格封闭（meshIsClosed），其余位为 0)，
+//                 uint32 标志：位 0 是网格封闭（meshIsClosed），其余位为 0，
+//                 uint32 边数 E，uint32 几何顶点数 K，uint32 折线点数 L，uint32 面的边表长度 R)，
 //           然后 Q 个 uint32 失败零件的名称字节数，
 //           然后 N 条 (uint32 名称字节数, int32 parent, int32 part, int32 instance, uint32 occurrence)
 //   数据：每个零件依次是 名称，float64 包围盒 x6，float32 位置 x3V，float32 法向 x3V，
 //         uint32 顶点序号 x3T，(uint32 首个三角形序号, uint32 三角形数) xF，float64 矩阵 x12I，
-//         uint8 面颜色 x4A，uint8 实例颜色 x4B；
+//         uint8 面颜色 x4A，uint8 实例颜色 x4B，
+//         然后是几何参数（PartGeometry）：72 字节的 FaceGeometry xF，88 字节的 EdgeGeometry xE，
+//         float64 几何顶点 x3K，uint32 折线点的顶点序号 xL，uint32 面的边表起点 x(F+1)，
+//         uint32 面的边表 xR；
 //         然后是 Q 个失败零件的名称，最后是 N 个节点的名称
 // 所有长度都在数据之前，读的时候可以先核对文件大小，再按长度分配内存。
 #include "core/model_cache.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -45,9 +50,13 @@ struct PartLengths {
     std::uint32_t faceColors = 0;
     std::uint32_t instanceColors = 0;
     std::uint32_t flags = 0;
+    std::uint32_t edges = 0;
+    std::uint32_t geometryVertices = 0;
+    std::uint32_t edgePoints = 0;
+    std::uint32_t faceEdges = 0;
 };
 
-constexpr std::uint64_t kPartLengthsBytes = 8 * sizeof(std::uint32_t);
+constexpr std::uint64_t kPartLengthsBytes = 12 * sizeof(std::uint32_t);
 constexpr std::uint64_t kNodeBytes = 5 * sizeof(std::uint32_t); // 不含名称
 
 // 这个零件在数据段里占的字节数。各长度是 32 位的，用 64 位计算不会溢出
@@ -58,7 +67,13 @@ std::uint64_t PartDataBytes(const PartLengths& lengths)
            + std::uint64_t{lengths.triangles} * (3 * sizeof(std::uint32_t))
            + std::uint64_t{lengths.faces} * (2 * sizeof(std::uint32_t))
            + std::uint64_t{lengths.instances} * (12 * sizeof(double))
-           + (std::uint64_t{lengths.faceColors} + lengths.instanceColors) * sizeof(ColorBytes);
+           + (std::uint64_t{lengths.faceColors} + lengths.instanceColors) * sizeof(ColorBytes)
+           + std::uint64_t{lengths.faces} * sizeof(FaceGeometry)
+           + std::uint64_t{lengths.edges} * sizeof(EdgeGeometry)
+           + std::uint64_t{lengths.geometryVertices} * (3 * sizeof(double))
+           + (std::uint64_t{lengths.edgePoints} + (std::uint64_t{lengths.faces} + 1)
+              + lengths.faceEdges)
+                 * sizeof(std::uint32_t);
 }
 
 std::uint32_t CheckedCount(std::size_t count)
@@ -74,6 +89,40 @@ bool HasValidColorCounts(const PartLengths& lengths)
 {
     return (lengths.faceColors == 0 || lengths.faceColors == lengths.faces)
            && (lengths.instanceColors == 0 || lengths.instanceColors == lengths.instances);
+}
+
+// 几何参数的个数与 lengths 相符，序号都不越界。浮点数的值不核对：错了只影响显示的数字
+bool HasValidGeometry(const PartGeometry& geometry, const PartLengths& lengths)
+{
+    const std::vector<std::uint32_t>& starts = geometry.faceEdgeStarts;
+    if (geometry.faces.size() != lengths.faces || starts.size() != geometry.faces.size() + 1
+        || starts.front() != 0 || starts.back() != geometry.faceEdges.size()
+        || !std::is_sorted(starts.begin(), starts.end())) {
+        return false;
+    }
+    const auto isValidVertex = [&geometry](std::int32_t vertex) {
+        return vertex == kNoVertex
+               || (vertex >= 0 && static_cast<std::size_t>(vertex) < geometry.vertices.size());
+    };
+    const auto isBelow = [](std::uint64_t limit) {
+        return [limit](std::uint32_t index) { return index < limit; };
+    };
+    return std::all_of(geometry.faces.begin(), geometry.faces.end(),
+                       [](const FaceGeometry& face) {
+                           return face.kind <= SurfaceKind::Other && face.reserved == 0;
+                       })
+           && std::all_of(geometry.edges.begin(), geometry.edges.end(),
+                          [&](const EdgeGeometry& edge) {
+                              return edge.kind <= CurveKind::Other && edge.reserved == 0
+                                     && isValidVertex(edge.startVertex)
+                                     && isValidVertex(edge.endVertex)
+                                     && std::uint64_t{edge.firstPoint} + edge.pointCount
+                                            <= geometry.edgePoints.size();
+                          })
+           && std::all_of(geometry.edgePoints.begin(), geometry.edgePoints.end(),
+                          isBelow(lengths.vertices))
+           && std::all_of(geometry.faceEdges.begin(), geometry.faceEdges.end(),
+                          isBelow(geometry.edges.size()));
 }
 
 // nodes 是否满足 LoadedModel::nodes 注释里的 5 条
@@ -132,8 +181,15 @@ PartLengths LengthsOf(const ModelPart& part)
     lengths.faceColors = CheckedCount(part.faceColors.size());
     lengths.instanceColors = CheckedCount(part.instanceColors.size());
     lengths.flags = part.meshIsClosed ? kClosedMeshFlag : 0;
+    lengths.edges = CheckedCount(part.geometry.edges.size());
+    lengths.geometryVertices = CheckedCount(part.geometry.vertices.size());
+    lengths.edgePoints = CheckedCount(part.geometry.edgePoints.size());
+    lengths.faceEdges = CheckedCount(part.geometry.faceEdges.size());
     if (!HasValidColorCounts(lengths)) {
         throw std::logic_error("零件颜色的个数与面数或实例数不符");
+    }
+    if (!HasValidGeometry(part.geometry, lengths)) {
+        throw std::logic_error("零件的几何参数不自洽");
     }
     return lengths;
 }
@@ -189,6 +245,10 @@ void WriteContents(std::ofstream& file,
         WriteValue(file, lengths.faceColors);
         WriteValue(file, lengths.instanceColors);
         WriteValue(file, lengths.flags);
+        WriteValue(file, lengths.edges);
+        WriteValue(file, lengths.geometryVertices);
+        WriteValue(file, lengths.edgePoints);
+        WriteValue(file, lengths.faceEdges);
     }
     Write(file, failedNameBytes.data(), failedNameBytes.size());
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
@@ -215,6 +275,13 @@ void WriteContents(std::ofstream& file,
         }
         Write(file, part.faceColors.data(), part.faceColors.size());
         Write(file, part.instanceColors.data(), part.instanceColors.size());
+        const PartGeometry& geometry = part.geometry;
+        Write(file, geometry.faces.data(), geometry.faces.size());
+        Write(file, geometry.edges.data(), geometry.edges.size());
+        Write(file, geometry.vertices.data(), geometry.vertices.size());
+        Write(file, geometry.edgePoints.data(), geometry.edgePoints.size());
+        Write(file, geometry.faceEdgeStarts.data(), geometry.faceEdgeStarts.size());
+        Write(file, geometry.faceEdges.data(), geometry.faceEdges.size());
     }
     for (const std::string& name : model.failedParts) {
         Write(file, name.data(), name.size());
@@ -224,7 +291,7 @@ void WriteContents(std::ofstream& file,
     }
 }
 
-// 读一个零件的数据。序号越界时返回 false：界面会把这些数据直接交给显卡
+// 读一个零件的数据。序号越界时返回 false：界面会把网格直接交给显卡，点选和测量会直接用几何参数里的序号
 bool ReadPart(std::ifstream& file, const PartLengths& lengths, ModelPart& part)
 {
     part.name.resize(lengths.nameBytes);
@@ -262,7 +329,21 @@ bool ReadPart(std::ifstream& file, const PartLengths& lengths, ModelPart& part)
     part.instanceColors.resize(lengths.instanceColors);
     Read(file, part.instanceColors.data(), part.instanceColors.size());
     part.meshIsClosed = (lengths.flags & kClosedMeshFlag) != 0;
-    return static_cast<bool>(file);
+
+    PartGeometry& geometry = part.geometry;
+    geometry.faces.resize(lengths.faces);
+    Read(file, geometry.faces.data(), geometry.faces.size());
+    geometry.edges.resize(lengths.edges);
+    Read(file, geometry.edges.data(), geometry.edges.size());
+    geometry.vertices.resize(lengths.geometryVertices);
+    Read(file, geometry.vertices.data(), geometry.vertices.size());
+    geometry.edgePoints.resize(lengths.edgePoints);
+    Read(file, geometry.edgePoints.data(), geometry.edgePoints.size());
+    geometry.faceEdgeStarts.resize(std::size_t{lengths.faces} + 1);
+    Read(file, geometry.faceEdgeStarts.data(), geometry.faceEdgeStarts.size());
+    geometry.faceEdges.resize(lengths.faceEdges);
+    Read(file, geometry.faceEdges.data(), geometry.faceEdges.size());
+    return static_cast<bool>(file) && HasValidGeometry(geometry, lengths);
 }
 
 } // namespace
@@ -357,6 +438,10 @@ std::optional<LoadedModel> ReadModelCache(const std::filesystem::path& cacheFile
         lengths.faceColors = ReadValue<std::uint32_t>(file);
         lengths.instanceColors = ReadValue<std::uint32_t>(file);
         lengths.flags = ReadValue<std::uint32_t>(file);
+        lengths.edges = ReadValue<std::uint32_t>(file);
+        lengths.geometryVertices = ReadValue<std::uint32_t>(file);
+        lengths.edgePoints = ReadValue<std::uint32_t>(file);
+        lengths.faceEdges = ReadValue<std::uint32_t>(file);
         if (!HasValidColorCounts(lengths) || (lengths.flags & ~kClosedMeshFlag) != 0) {
             return std::nullopt;
         }
