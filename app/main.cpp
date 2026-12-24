@@ -48,6 +48,7 @@ int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("StepViewer"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(STEP_VIEWER_VERSION));
 
     QCommandLineParser parser;
     parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("要打开的 STEP 文件"),

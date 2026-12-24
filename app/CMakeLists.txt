@@ -79,6 +79,9 @@ qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES
 target_include_directories(step_viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(step_viewer PRIVATE step_core step_library Qt6::Quick Qt6::GuiPrivate)
 
+# 版本号只写在根 CMakeLists.txt 的 project() 里，界面从 QCoreApplication::applicationVersion() 取
+target_compile_definitions(step_viewer PRIVATE STEP_VIEWER_VERSION="${PROJECT_VERSION}")
+
 set_target_properties(step_viewer PROPERTIES
     WIN32_EXECUTABLE TRUE
     QT_ANDROID_PACKAGE_NAME "local.stepviewer.app"
@@ -91,4 +94,23 @@ if(WIN32)
     qt_generate_deploy_qml_app_script(TARGET step_viewer OUTPUT_SCRIPT deploy_script
         EXCLUDE_PLUGINS qsqlibase qsqlmimer qsqloci qsqlodbc qsqlpsql)
     install(SCRIPT ${deploy_script})
+
+    # 发给别人的文件夹里要带的说明和第三方许可。许可的原文从本机的 OpenCASCADE 和编译器目录取，不在仓库里另存一份
+    install(FILES "${CMAKE_SOURCE_DIR}/packaging/使用说明.txt" "${CMAKE_SOURCE_DIR}/packaging/第三方许可.txt"
+        "${CMAKE_SOURCE_DIR}/packaging/启动 STEP 查看器.bat" DESTINATION .)
+    set(occt_license_dir "${OpenCASCADE_INSTALL_PREFIX}/share/doc/opencascade")
+    install(FILES "${occt_license_dir}/LICENSE_LGPL_21.txt" "${occt_license_dir}/OCCT_LGPL_EXCEPTION.txt"
+        DESTINATION licenses/OpenCASCADE)
+    get_filename_component(compiler_license_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set(compiler_license_dir "${compiler_license_dir}/../licenses")
+    # Qt 按 LGPL 第 3 版使用，它引用 GPL 第 3 版；这两份文本取编译器自带的
+    install(FILES "${compiler_license_dir}/gcc/COPYING3.LIB" DESTINATION licenses/Qt RENAME LGPL-3.0.txt)
+    install(FILES "${compiler_license_dir}/gcc/COPYING3" DESTINATION licenses/Qt RENAME GPL-3.0.txt)
+    install(FILES "${compiler_license_dir}/gcc/COPYING3" DESTINATION licenses/MinGW RENAME GPL-3.0.txt)
+    install(FILES "${compiler_license_dir}/gcc/COPYING.RUNTIME" DESTINATION licenses/MinGW
+        RENAME GCC-RUNTIME-EXCEPTION.txt)
+    install(FILES "${compiler_license_dir}/winpthreads/COPYING" DESTINATION licenses/MinGW
+        RENAME winpthreads.txt)
+    install(FILES "${compiler_license_dir}/mingw-w64/COPYING.MinGW-w64-runtime.txt" DESTINATION licenses/MinGW
+        RENAME mingw-w64-runtime.txt)
 endif()

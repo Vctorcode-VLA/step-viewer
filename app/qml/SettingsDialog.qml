@@ -1,4 +1,4 @@
-// 设置：主题、强调色、数据目录、数据占用和清理缓存
+// 设置：主题、强调色、数据目录、数据占用和清理缓存，底部是版本号
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -266,6 +266,13 @@ AppDialog {
         text: dialog.library.errorText
         color: Theme.danger
         wrapMode: Text.Wrap
+        font.pixelSize: Theme.fontSmall
+    }
+    AppText {
+        width: parent.width
+        topPadding: Theme.space14
+        text: `STEP 查看器 ${Qt.application.version}`
+        color: Theme.text3
         font.pixelSize: Theme.fontSmall
     }
 

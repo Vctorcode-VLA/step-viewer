@@ -1,0 +1,34 @@
+﻿STEP 查看器使用了下面的第三方软件。各自许可的原文在 licenses 文件夹里。
+
+
+1. Qt 6.12.1
+   版权：The Qt Company Ltd. 及其他贡献者
+   许可：GNU 宽通用公共许可证（LGPL）第 3 版，见 licenses\Qt
+   Qt 以动态库的形式随程序提供：bin 文件夹里的 Qt6*.dll，以及 plugins 和 qml 文件夹。
+   本程序没有修改 Qt。你可以用自己修改过或重新编译的同版本 Qt 库替换这些文件。
+   源码：https://code.qt.io （各模块的 v6.12.1 标签）
+   Qt 自身包含的第三方组件及其许可：https://doc.qt.io/qt-6/licenses-used-in-qt.html
+
+2. OpenCASCADE Technology 8.0.2
+   版权：OPEN CASCADE SAS
+   许可：GNU 宽通用公共许可证（LGPL）第 2.1 版，附 Open CASCADE 的例外条款，
+         见 licenses\OpenCASCADE
+   OpenCASCADE 以静态库的形式链接在 bin\step_viewer.exe 里。本程序没有修改它的源码。
+   源码：https://github.com/Open-Cascade-SAS/OCCT （标签 V8_0_2）
+   按 LGPL 第 2.1 版第 6 条，你可以用修改过的 OpenCASCADE 重新链接本程序：
+   本程序的源码在 https://github.com/Vctorcode-VLA/step-viewer ，也可以向把这个程序
+   交给你的人索取目标文件。
+
+3. GCC 15.1.0 和 MinGW-w64 的运行库
+   bin 文件夹里的 libgcc_s_seh-1.dll 和 libstdc++-6.dll：GNU 通用公共许可证（GPL）第 3 版，
+   附 GCC 运行库例外条款。
+   bin 文件夹里的 libwinpthread-1.dll：MIT 许可和 BSD 许可。
+   链接在程序里的 MinGW-w64 运行库：见 mingw-w64-runtime.txt。
+   以上都在 licenses\MinGW。
+
+4. SQLite
+   在 Qt 的数据库插件 plugins\sqldrivers\qsqlite.dll 里。公有领域，不需要许可。
+
+5. Mesa 的软件渲染器
+   bin 文件夹里的 opengl32sw.dll，随 Qt 提供，显卡不可用时才会用到。MIT 许可：
+   https://docs.mesa3d.org/license.html
