@@ -8,9 +8,11 @@ ApplicationWindow {
 
     required property StepDocument document
     required property FileLibrary library
+    required property ParseStats parseStats
     property int viewedFileId: 0 // 正在查看的文件，0 = 没有
     property string viewedFileName
     property bool viewing: false // 显示查看页
+    property int pendingFileId: 0 // 读入别的文件时交来的文件，等那次读入停下再打开；0 = 没有
     readonly property Item pageArea: page // 手机上弹窗按它摆，不按窗口摆
     // 只用于自检：在电脑上模拟手机的状态栏、导航条和挖孔，由 main.cpp 的 --safe-margins 给出
     property real simulatedSafeTop: 0
@@ -20,8 +22,21 @@ ApplicationWindow {
 
     // main.cpp 按名称调用，参数不能加类型
     function openLibraryFile(fileId) {
-        if (document.state === StepDocument.Loading)
+        if (document.state === StepDocument.Loading) {
+            // 读入途中又从别的应用交来一个文件：用户要看的是新的这个，不等原来的读完。
+            // 同一个文件再交来一次（比如连点了两下）就不必重来
+            if (fileId !== viewedFileId) {
+                pendingFileId = fileId
+                document.cancel()
+            }
             return
+        }
+        pendingFileId = 0
+        // 外部交来的文件可能在任何时候到：关掉文件库页上的菜单和弹窗，
+        // 并让查看页像刚进来一样（原来看的可能就是这个文件，fileId 不变就不会收起面板）
+        if (Theme.phone)
+            phonePages.item.closePopups()
+        viewedFileId = 0
         // 先关掉旧模型：否则新文件打不开时，画面仍是旧模型，却会被存成新文件的缩略图
         document.close()
         viewedFileId = fileId
@@ -83,6 +98,13 @@ ApplicationWindow {
         target: Theme
         function onBgChanged() { window.updateCaptionColor() }
     }
+    Connections {
+        target: window.document
+        function onChanged() {
+            if (window.pendingFileId !== 0 && window.document.state !== StepDocument.Loading)
+                window.openLibraryFile(window.pendingFileId)
+        }
+    }
 
     Item {
         id: page
@@ -120,6 +142,9 @@ ApplicationWindow {
             anchors.fill: parent
             active: Theme.phone
             sourceComponent: Item {
+                function closePopups() {
+                    phoneLibrary.closePopups()
+                }
                 function handleBack() {
                     return window.viewing ? phoneViewer.handleBack() : phoneLibrary.handleBack()
                 }
@@ -129,6 +154,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: window.library.available && !window.viewing
                     library: window.library
+                    parseStats: window.parseStats
                     onOpenRequested: fileId => window.openLibraryFile(fileId)
                 }
                 PhoneViewerPage {

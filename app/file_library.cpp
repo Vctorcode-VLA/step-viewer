@@ -159,6 +159,16 @@ void FileLibrary::toggleExpanded(qint64 id)
 
 void FileLibrary::importFiles(const QList<QUrl>& urls)
 {
+    queueImports(urls, false);
+}
+
+void FileLibrary::importAndOpen(const QUrl& url)
+{
+    queueImports({url}, true);
+}
+
+void FileLibrary::queueImports(const QList<QUrl>& urls, bool openWhenDone)
+{
     if (m_imports.isEmpty()) {
         m_importFailureCount = 0;
         m_importDuplicateCount = 0;
@@ -186,6 +196,7 @@ void FileLibrary::importFiles(const QList<QUrl>& urls)
             pending.row.state = WaitingState();
             pending.source = source;
             pending.folderId = m_currentFolderId;
+            pending.openWhenDone = openWhenDone;
             m_imports.append(pending);
         }
     }
@@ -580,6 +591,9 @@ void FileLibrary::finishImport(ImportJob& job)
                           : QStringLiteral("“%1”已在文件库中，名为“%2”").arg(finished.row.name, record->name));
     }
     emit importFinished(record->id, isAdded);
+    if (finished.openWhenDone) {
+        emit openRequested(record->id);
+    }
 }
 
 void FileLibrary::reportImportFailure(const QString& name, const QString& reason)

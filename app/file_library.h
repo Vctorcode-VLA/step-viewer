@@ -75,6 +75,8 @@ public:
     // 排队导入到当前文件夹。每个文件的结果由 importFinished 或 importFailed 给出，
     // 类型不对等不必读文件就知道的失败在返回前发出
     Q_INVOKABLE void importFiles(const QList<QUrl>& urls);
+    // 同 importFiles，只导入一个；成功（包括内容已在库中）后另外发 openRequested。用于从外部交来要看的文件
+    Q_INVOKABLE void importAndOpen(const QUrl& url);
 
     // 写操作：失败时返回 false（createFolder 返回 0），原因在 errorText 里
     Q_INVOKABLE qint64 createFolder(qint64 parentId, const QString& name); // 返回新文件夹的 id
@@ -110,12 +112,14 @@ signals:
     // added 为 false 表示内容已在库中，fileId 是已有的那条
     void importFinished(qint64 fileId, bool added);
     void importFailed(const QString& name, const QString& reason);
+    void openRequested(qint64 fileId); // importAndOpen 的文件已经在库里，要求显示它
 
 private:
     struct PendingImport {
         FileRow row;
         QString source; // 本机路径，或安卓的 content:// 地址原文
         qint64 folderId = 0;
+        bool openWhenDone = false;
     };
     struct ImportJob;
 
@@ -130,6 +134,7 @@ private:
     void setErrorText(const QString& text);
     void setNoticeText(const QString& text);
 
+    void queueImports(const QList<QUrl>& urls, bool openWhenDone);
     void startNextImport();
     void showImportProgress(double progress);
     void finishImport(ImportJob& job);

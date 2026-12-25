@@ -19,18 +19,34 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="STEP 查看器"
-        android:icon="-- %%INSERT_APP_ICON%% --"
+        android:icon="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true">
+        <!-- launchMode 用 singleTask：singleTop 下从别的应用打开文件时，系统会在对方的任务里再建一个活动实例，
+             而 Qt 应用一个进程只能有一个活动 -->
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:label="STEP 查看器"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:screenOrientation="unspecified"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 在别的应用里对文件选“用其他应用打开”。安卓不认识 .step 扩展名，发送方多半给
+                 application/octet-stream，所以要列它；代价是本应用也出现在其他未知类型文件的打开方式里，
+                 选到的不是 STEP 文件时导入会提示。
+                 只接 content 地址：应用没有存储权限，file 地址读不了 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="application/x-step" />
+                <data android:mimeType="model/step" />
             </intent-filter>
 
             <meta-data

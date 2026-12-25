@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
+#include "app/parse_stats.h"
 #include "core/model_loader.h"
 #include "library/library_paths.h"
 
@@ -38,8 +39,9 @@ public:
     enum State { Idle, Loading, Ready, Error };
     Q_ENUM(State)
 
-    // 读入结果的缓存放在 paths 指定的位置；useCache 为 false 时既不读也不写
-    StepDocument(const LibraryPaths& paths, bool useCache, QObject* parent = nullptr);
+    // 读入结果的缓存放在 paths 指定的位置；useCache 为 false 时既不读也不写。
+    // 每次读入的经过都告诉 stats，它要比本对象存在得久
+    StepDocument(const LibraryPaths& paths, bool useCache, ParseStats& stats, QObject* parent = nullptr);
 
     // 只接受本机文件。displayName 非空时，显示的文件名和类型检查都用它：文件库里的文件在磁盘上以哈希命名。
     // 正在加载时（包括正在取消时）忽略。打不开时已经打开的模型保持不变，只设置 errorText。
@@ -76,11 +78,12 @@ private:
     struct LoadJob;
 
     void rejectFile(const QString& reason);
-    void showProgress(const QString& step, double progress);
+    void showProgress(ParseStep step, double progress);
     void finishLoading(LoadJob& job);
 
     const LibraryPaths m_paths;
     const bool m_useCache;
+    ParseStats& m_stats;
     State m_state = Idle;
     QString m_errorText;
     std::shared_ptr<const LoadedModel> m_model;

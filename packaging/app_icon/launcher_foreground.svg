@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+<defs>
+<linearGradient id="en-top" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="rgba(120,225,255,.50)"/>
+<stop offset="1" stop-color="rgba(90,150,255,.28)"/>
+</linearGradient>
+<linearGradient id="en-left" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="rgba(70,140,255,.34)"/>
+<stop offset="1" stop-color="rgba(40,70,200,.10)"/>
+</linearGradient>
+<linearGradient id="en-right" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="rgba(150,110,255,.34)"/>
+<stop offset="1" stop-color="rgba(90,50,210,.10)"/>
+</linearGradient>
+<linearGradient id="en-edge" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#7DF3FF"/>
+<stop offset="1" stop-color="#8E7BFF"/>
+</linearGradient>
+<filter id="en-glow" x="-50%" y="-50%" width="200%" height="200%">
+<feGaussianBlur stdDeviation="2.2"/>
+</filter>
+</defs>
+<g filter="url(#en-glow)" opacity=".95">
+<line x1="54.00" y1="27.00" x2="77.38" y2="40.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="77.38" y1="40.50" x2="54.00" y2="54.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="54.00" x2="30.62" y2="40.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="40.50" x2="54.00" y2="27.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="40.50" x2="30.62" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="54.00" x2="54.00" y2="81.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="77.38" y1="40.50" x2="77.38" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="67.50" x2="54.00" y2="81.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="81.00" x2="77.38" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+</g>
+<polygon points="54.00,27.00 77.38,40.50 54.00,54.00 30.62,40.50" fill="url(#en-top)" />
+<polygon points="30.62,40.50 54.00,54.00 54.00,81.00 30.62,67.50" fill="url(#en-left)" />
+<polygon points="77.38,40.50 54.00,54.00 54.00,81.00 77.38,67.50" fill="url(#en-right)" />
+<line x1="54.00" y1="27.00" x2="54.00" y2="54.00" stroke="#7FB6FF" stroke-opacity=".28" stroke-width=".9"/>
+<line x1="54.00" y1="54.00" x2="30.62" y2="67.50" stroke="#7FB6FF" stroke-opacity=".28" stroke-width=".9"/>
+<line x1="54.00" y1="54.00" x2="77.38" y2="67.50" stroke="#7FB6FF" stroke-opacity=".28" stroke-width=".9"/>
+<line x1="54.00" y1="27.00" x2="77.38" y2="40.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="77.38" y1="40.50" x2="54.00" y2="54.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="54.00" x2="30.62" y2="40.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="40.50" x2="54.00" y2="27.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="40.50" x2="30.62" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="54.00" x2="54.00" y2="81.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="77.38" y1="40.50" x2="77.38" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="30.62" y1="67.50" x2="54.00" y2="81.00" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<line x1="54.00" y1="81.00" x2="77.38" y2="67.50" stroke="url(#en-edge)" stroke-width="1.7" stroke-linecap="round"/>
+<circle cx="54.00" cy="27.00" r="1.55" fill="#FFFFFF"/>
+<circle cx="77.38" cy="40.50" r="1.55" fill="#FFFFFF"/>
+<circle cx="54.00" cy="54.00" r="1.55" fill="#FFFFFF"/>
+<circle cx="30.62" cy="40.50" r="1.55" fill="#FFFFFF"/>
+<circle cx="30.62" cy="67.50" r="1.55" fill="#FFFFFF"/>
+<circle cx="54.00" cy="81.00" r="1.55" fill="#FFFFFF"/>
+<circle cx="77.38" cy="67.50" r="1.55" fill="#FFFFFF"/>
+</svg>

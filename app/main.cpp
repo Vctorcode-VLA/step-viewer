@@ -15,8 +15,10 @@
 #include <QVariantMap>
 
 #include "app/app_settings.h"
+#include "app/external_file_opener.h"
 #include "app/file_library.h"
 #include "app/model_viewport_item.h"
+#include "app/parse_stats.h"
 #include "app/step_document.h"
 #include "library/library_paths.h"
 
@@ -88,7 +90,7 @@ int main(int argc, char* argv[])
         QStringLiteral("文件库、缓存和设置都放在这个目录，不用设置里保存的数据目录，供自检和测试用"),
         QStringLiteral("目录"));
     parser.addOption(dataDirOption);
-    // 下面两个只用于在电脑上自检手机布局，不出现在帮助里
+    // 下面三个只用于在电脑上自检手机布局和外部打开，不出现在帮助里
     QCommandLineOption phoneLayoutOption(QStringLiteral("phone-layout"),
                                          QStringLiteral("用手机布局，窗口内容区是这个大小"), QStringLiteral("宽x高"));
     phoneLayoutOption.setFlags(QCommandLineOption::HiddenFromHelp);
@@ -98,6 +100,11 @@ int main(int argc, char* argv[])
                                          QStringLiteral("上,右,下,左"));
     safeMarginsOption.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOption(safeMarginsOption);
+    QCommandLineOption thenOpenOption(QStringLiteral("then-open"),
+                                      QStringLiteral("第一个文件显示出来后，像从别的应用打开那样再打开这个文件"),
+                                      QStringLiteral("file"));
+    thenOpenOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(thenOpenOption);
     parser.process(app);
     const QStringList files = parser.positionalArguments();
     const bool isSelfCheck = parser.isSet(screenshotOption);
@@ -158,11 +165,14 @@ int main(int argc, char* argv[])
     AppSettings settings(dataDirectory, usePhoneLayout);
     const LibraryPaths paths(settings.dataDirectory());
     FileLibrary library(paths, &settings);
-    StepDocument document(paths, !parser.isSet(noCacheOption));
+    ExternalFileOpener opener(library);
+    ParseStats parseStats(paths, usePhoneLayout);
+    StepDocument document(paths, !parser.isSet(noCacheOption), parseStats);
     QQmlApplicationEngine engine;
     QVariantMap windowProperties = phoneWindow;
     windowProperties.insert(QStringLiteral("document"), QVariant::fromValue(&document));
     windowProperties.insert(QStringLiteral("library"), QVariant::fromValue(&library));
+    windowProperties.insert(QStringLiteral("parseStats"), QVariant::fromValue(&parseStats));
     engine.setInitialProperties(windowProperties);
     engine.loadFromModule("StepViewer", "Main");
     if (engine.rootObjects().isEmpty()) {
@@ -184,28 +194,40 @@ int main(int argc, char* argv[])
             }
         });
     }
+    // 一直保留：安卓上应用运行期间会多次收到外部文件
+    QObject::connect(&library, &FileLibrary::openRequested, window, [window, isSelfCheck](qint64 fileId) {
+        const bool isCalled =
+            QMetaObject::invokeMethod(window, "openLibraryFile", Q_ARG(QVariant, QVariant::fromValue(fileId)));
+        if (!isCalled && isSelfCheck) {
+            ExitWithError(QStringLiteral("窗口没有提供 openLibraryFile"));
+        }
+    });
+#ifdef Q_OS_ANDROID
+    opener.handleSystemUrls(); // 电脑版不接管，QDesktopServices::openUrl 的行为保持原样
+#endif
     if (!files.isEmpty()) {
-        // 只管命令行给出的这一个文件，有了结果就断开，不影响之后在界面上导入的
-        auto* importResult = new QObject(window);
-        QObject::connect(&library, &FileLibrary::importFinished, importResult,
-                         [importResult, window, isSelfCheck](qint64 fileId) {
-            importResult->deleteLater();
-            const bool isCalled = QMetaObject::invokeMethod(window, "openLibraryFile",
-                                                            Q_ARG(QVariant, QVariant::fromValue(fileId)));
-            if (!isCalled && isSelfCheck) {
-                ExitWithError(QStringLiteral("窗口没有提供 openLibraryFile"));
-            }
-        });
-        QObject::connect(&library, &FileLibrary::importFailed, importResult,
-                         [importResult, isSelfCheck](const QString& name, const QString& reason) {
-            importResult->deleteLater();
-            if (isSelfCheck) {
+        if (isSelfCheck) {
+            // 只管命令行给出的这一个文件，有了结果就断开
+            auto* importResult = new QObject(window);
+            QObject::connect(&library, &FileLibrary::openRequested, importResult, &QObject::deleteLater);
+            QObject::connect(&library, &FileLibrary::importFailed, importResult,
+                             [](const QString& name, const QString& reason) {
                 ExitWithError(QStringLiteral("无法导入“%1”：%2").arg(name, reason));
-            }
-        });
+            });
+        }
         const QUrl url = QUrl::fromLocalFile(QFileInfo(files.first()).absoluteFilePath());
         // 进入事件循环后再导入，否则立即失败时 exit() 不起作用
-        QTimer::singleShot(0, &library, [&library, url] { library.importFiles({url}); });
+        QTimer::singleShot(0, &library, [&library, url] { library.importAndOpen(url); });
+    }
+    if (parser.isSet(thenOpenOption)) {
+        const QUrl url = QUrl::fromLocalFile(QFileInfo(parser.value(thenOpenOption)).absoluteFilePath());
+        auto* firstShown = new QObject(window);
+        QObject::connect(&document, &StepDocument::changed, firstShown, [&document, &opener, firstShown, url] {
+            if (document.state() == StepDocument::Ready) {
+                firstShown->deleteLater();
+                QTimer::singleShot(1000, &opener, [&opener, url] { opener.open(url); });
+            }
+        });
     }
 
     const int exitCode = app.exec();

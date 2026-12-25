@@ -67,6 +67,8 @@ struct LoadOptions {
     const std::atomic<bool>* cancelRequested = nullptr;
     // 处理零件用的线程数，不影响结果；0 表示按处理器核心数决定，1 表示不另开线程。
     unsigned threadCount = 0;
+    // 非空时，开始处理零件后写入实际使用的线程数。另外传出而不放进结果：没有读完时调用者也要能知道。
+    std::atomic<unsigned>* usedThreads = nullptr;
 };
 
 class LoadCancelled : public std::exception {

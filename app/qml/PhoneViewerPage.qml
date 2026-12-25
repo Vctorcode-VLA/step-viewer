@@ -89,7 +89,9 @@ Item {
     }
 
     onFileIdChanged: {
+        leaving = false // 等取消时换了文件（从别的应用交来的），就不再退回文件库
         closeTree()
+        viewMenu.close()
         meshNoticeDismissed = false
     }
     onLandscapeChanged: {

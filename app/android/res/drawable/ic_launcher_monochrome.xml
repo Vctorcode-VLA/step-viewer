@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 单色层：安卓 13 以上的“主题图标”按壁纸给它上色。图形与 packaging/app_icon 里的前景一致 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54.00,27.00 L77.38,40.50 M77.38,40.50 L54.00,54.00 M54.00,54.00 L30.62,40.50 M30.62,40.50 L54.00,27.00 M30.62,40.50 L30.62,67.50 M54.00,54.00 L54.00,81.00 M77.38,40.50 L77.38,67.50 M30.62,67.50 L54.00,81.00 M54.00,81.00 L77.38,67.50"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54.00,27.00 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M77.38,40.50 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M54.00,54.00 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M30.62,40.50 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M30.62,67.50 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M54.00,81.00 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M77.38,67.50 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0"
+        android:fillColor="#FFFFFFFF" />
+</vector>

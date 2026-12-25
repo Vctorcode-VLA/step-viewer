@@ -1,4 +1,4 @@
-// 手机的设置页：主题、强调色、数据占用和清理缓存，底部是版本号。手机上没有数据目录
+// 手机的设置页：主题、强调色、数据占用和清理缓存、上次解析的统计，底部是版本号。手机上没有数据目录
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,6 +9,7 @@ Item {
     id: root
 
     required property FileLibrary library
+    required property ParseStats parseStats
     property bool landscape: false
     signal backRequested()
 
@@ -28,6 +29,18 @@ Item {
             y: Theme.space16
             color: Theme.text2
             font.pixelSize: Theme.fontSmall
+        }
+    }
+
+    component Divider: Item {
+        width: parent.width
+        height: Theme.space18 + Theme.lineWidth + Theme.space16
+
+        Rectangle {
+            y: Theme.space18
+            width: parent.width
+            height: Theme.lineWidth
+            color: Theme.border
         }
     }
 
@@ -165,17 +178,7 @@ Item {
                 }
             }
 
-            Item {
-                width: parent.width
-                height: Theme.space18 + Theme.lineWidth + Theme.space16
-
-                Rectangle {
-                    y: Theme.space18
-                    width: parent.width
-                    height: Theme.lineWidth
-                    color: Theme.border
-                }
-            }
+            Divider {}
 
             Column {
                 width: parent.width
@@ -248,6 +251,90 @@ Item {
                 lineHeight: Math.round(Theme.fontSmall * Theme.settingsHintLineHeight)
                 lineHeightMode: Text.FixedHeight
                 font.pixelSize: Theme.fontSmall
+            }
+
+            Divider {}
+
+            Item {
+                width: parent.width
+                height: Theme.lineBody
+
+                AppText {
+                    height: parent.height
+                    text: "上次解析"
+                    color: Theme.text2
+                }
+                AppText {
+                    anchors.right: parent.right
+                    height: parent.height
+                    text: root.parseStats.summary
+                    color: root.parseStats.outcome === ParseStats.Running || root.parseStats.outcome === ParseStats.Failed
+                           ? Theme.danger
+                           : root.parseStats.outcome === ParseStats.Cancelled ? Theme.text2 : Theme.text
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 } // 等宽数字
+                }
+            }
+            AppText {
+                width: parent.width
+                topPadding: Theme.space8
+                bottomPadding: Theme.space2
+                visible: text.length > 0
+                text: root.parseStats.note
+                color: root.parseStats.outcome === ParseStats.NoRecord ? Theme.text3 : Theme.danger
+                wrapMode: Text.Wrap
+                lineHeight: Math.round(Theme.fontSmall * Theme.settingsHintLineHeight)
+                lineHeightMode: Text.FixedHeight
+                font.pixelSize: Theme.fontSmall
+            }
+            Repeater {
+                model: root.parseStats.rows
+
+                delegate: Item {
+                    id: statRow
+
+                    required property var modelData
+
+                    width: column.width
+                    height: (modelData.isStep ? Theme.space6 : Theme.space10) + valueText.height
+
+                    AppText {
+                        x: statRow.modelData.isStep ? Theme.space14 : 0
+                        anchors.verticalCenter: valueText.verticalCenter
+                        text: statRow.modelData.name
+                        color: statRow.modelData.isStep ? Theme.text3 : Theme.text
+                        font.pixelSize: valueText.font.pixelSize
+                    }
+                    AppText {
+                        id: valueText
+                        anchors { right: parent.right; bottom: parent.bottom }
+                        height: statRow.modelData.isStep ? Theme.statStepLine : Theme.lineBody
+                        text: statRow.modelData.value
+                        color: Theme.text2
+                        font.pixelSize: statRow.modelData.isStep ? Theme.fontSmall : Theme.fontBody
+                        font.features: { "tnum": 1 } // 等宽数字
+                    }
+                }
+            }
+            Item {
+                width: parent.width
+                height: Theme.space14 + copyButton.height
+                visible: root.parseStats.outcome !== ParseStats.NoRecord
+
+                ActionButton {
+                    id: copyButton
+                    anchors.bottom: parent.bottom
+                    text: copiedTimer.running ? "已复制" : "复制"
+                    onClicked: {
+                        root.parseStats.copyToClipboard()
+                        copiedTimer.restart()
+                    }
+
+                    Timer {
+                        id: copiedTimer
+                        interval: Theme.copiedDuration
+                    }
+                }
             }
             AppText {
                 width: parent.width

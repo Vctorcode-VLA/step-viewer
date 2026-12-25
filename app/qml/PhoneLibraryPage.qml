@@ -12,6 +12,7 @@ Item {
     id: page
 
     required property FileLibrary library
+    required property ParseStats parseStats
     signal openRequested(int fileId)
 
     property bool settingsOpen: false
@@ -23,10 +24,18 @@ Item {
     readonly property var parentFolder: library.currentPath[library.currentPath.length - 2]
                                         ?? ({ folderId: 0, name: "全部文件" })
 
+    // 叠在上面的排在前面
+    readonly property var popups: [fileMenu, folderMenu, sortMenu, folderNameDialog, fileNameDialog, confirmDialog,
+                                   moveDialog]
+
+    // 要离开这一页时用：菜单和弹窗不能留在查看页上面
+    function closePopups() {
+        popups.forEach(popup => popup.close())
+        search.releaseFocus()
+    }
+
     // 返回键：关掉一层界面时返回 true；已经在最外层时返回 false，由窗口退出程序
     function handleBack() {
-        // 叠在上面的排在前面
-        const popups = [fileMenu, folderMenu, sortMenu, folderNameDialog, fileNameDialog, confirmDialog, moveDialog]
         const open = popups.find(popup => popup.visible)
         if (open)
             open.close()
@@ -324,7 +333,9 @@ Item {
 
                     x: Theme.space16
                     width: parent.width - 2 * Theme.space16
-                    columns: page.landscape ? 4 : 2
+                    // 列数跟着宽度走，卡片在各种大小的屏幕上差不多一样大；常见手机上竖屏 2 列、横屏 4 列
+                    columns: Math.max(2, Math.floor((width + columnSpacing)
+                                                    / (Theme.phoneCardMinWidth + columnSpacing)))
                     columnSpacing: Theme.phoneCardGap
                     rowSpacing: Theme.phoneCardGap
                     visible: page.isGrid && page.fileCount > 0
@@ -444,6 +455,7 @@ Item {
         anchors.fill: parent
         visible: page.settingsOpen
         library: page.library
+        parseStats: page.parseStats
         landscape: page.landscape
         onBackRequested: page.settingsOpen = false
     }

@@ -176,6 +176,7 @@ QtObject {
     readonly property var folderChipDashes: [4, 3] // 虚线框的长度是线宽的倍数
     readonly property int sortRowHeight: 44 // “文件 N”和排序按钮一行
     readonly property int phoneCardGap: 12
+    readonly property int phoneCardMinWidth: 150 // 再窄就多不出一列；最少 2 列
     readonly property int phoneCardMetaTop: 9 // 缩略图和名称之间
     readonly property int phoneCardMetaHeight: 58
     readonly property int phoneCardProgressWidth: 96
@@ -193,6 +194,8 @@ QtObject {
     readonly property int settingsLegendDot: 9
     readonly property real settingsHintLineHeight: 1.55
     readonly property int settingsButtonIndent: 19 // “清理缓存”和上面的说明文字对齐
+    readonly property int statStepLine: 18 // “上次解析”里各步用时的行高
+    readonly property int copiedDuration: 2000 // “复制”变成“已复制”多久
 
     // ------------------------------------------------------------ 只用于手机：面板区
     readonly property int sheetColumnWidth: 300 // 横屏左边一列，含右边的分隔线

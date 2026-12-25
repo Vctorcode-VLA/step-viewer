@@ -81,20 +81,26 @@ qt_add_qml_module(step_viewer
         app_settings.cpp app_settings.h
         assembly_state.cpp assembly_state.h
         assembly_tree.cpp assembly_tree.h
+        external_file_opener.cpp external_file_opener.h
         file_library.cpp file_library.h
         library_list_models.cpp library_list_models.h
         measure_tool.cpp measure_tool.h
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h
+        parse_stats.cpp parse_stats.h
         part_palette.cpp part_palette.h
         power_throttling.h
+        process_memory.h
         step_document.cpp step_document.h
         touch_gesture.cpp touch_gesture.h
         viewport_camera.cpp viewport_camera.h
         window_caption.h)
 if(WIN32)
-    target_sources(step_viewer PRIVATE power_throttling_windows.cpp window_caption_windows.cpp)
-    target_link_libraries(step_viewer PRIVATE dwmapi)
+    target_sources(step_viewer PRIVATE power_throttling_windows.cpp process_memory_windows.cpp
+        window_caption_windows.cpp)
+    target_link_libraries(step_viewer PRIVATE dwmapi psapi)
+else()
+    target_sources(step_viewer PRIVATE process_memory_linux.cpp)
 endif()
 qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES
     shaders/model.vert shaders/model.frag shaders/cap.vert)
@@ -105,8 +111,14 @@ target_link_libraries(step_viewer PRIVATE step_core step_library Qt6::Quick Qt6:
 # 版本号只写在根 CMakeLists.txt 的 project() 里，界面从 QCoreApplication::applicationVersion() 取
 target_compile_definitions(step_viewer PRIVATE STEP_VIEWER_VERSION="${PROJECT_VERSION}")
 
+# 安卓的版本号跟着 project() 走；versionCode 是整数，1.0.0 得 10000
+math(EXPR android_version_code
+    "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
+
 set_target_properties(step_viewer PROPERTIES
     WIN32_EXECUTABLE TRUE
+    QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+    QT_ANDROID_VERSION_CODE ${android_version_code}
     QT_ANDROID_PACKAGE_NAME "local.stepviewer.app"
     QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
 

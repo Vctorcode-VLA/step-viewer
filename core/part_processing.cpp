@@ -101,6 +101,7 @@ public:
                                           : std::max(1u, std::thread::hardware_concurrency());
         const std::size_t threadCount = std::min(requested, groups_.size());
         if (threadCount <= 1 || !RunInThreads(threadCount)) {
+            ReportUsedThreads(1);
             Work();
         }
         // 取消优先于其他线程里碰巧同时发生的错误
@@ -119,6 +120,13 @@ private:
             count += faceCounts_[index];
         }
         return count;
+    }
+
+    void ReportUsedThreads(std::size_t count) const
+    {
+        if (options_.usedThreads) {
+            *options_.usedThreads = static_cast<unsigned>(count);
+        }
     }
 
     // 返回时线程都已结束。一个线程都建不出来时返回 false；只建出一部分时由它们做完全部零件。
@@ -142,6 +150,9 @@ private:
             threads.push_back(thread);
         }
         pthread_attr_destroy(&attributes);
+        if (!threads.empty()) {
+            ReportUsedThreads(threads.size());
+        }
         for (const pthread_t thread : threads) {
             pthread_join(thread, nullptr);
         }
