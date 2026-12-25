@@ -1,5 +1,7 @@
 # STEP 查看器
 
+中文 | [English](README.en.md)
+
 免费、开源、离线的 STEP 文件（.step、.stp）查看器，有 Windows 电脑版和安卓手机版。196 MB 的装配体首次打开约 1 分钟，再次打开约 2 秒；有装配树、隐藏与孤立、剖切和测量。文件只在本机处理，不上传，不需要账号。
 
 ![查看页：左侧是装配树，右侧是三维视图](docs/images/viewer-assembly.png)
