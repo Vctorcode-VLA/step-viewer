@@ -2,6 +2,8 @@
 
 免费、开源、离线的 STEP 文件（.step、.stp）查看器，有 Windows 电脑版和安卓手机版。196 MB 的装配体首次打开约 1 分钟，再次打开约 2 秒；有装配树、隐藏与孤立、剖切和测量。文件只在本机处理，不上传，不需要账号。
 
+![查看页：左侧是装配树，右侧是三维视图](docs/images/viewer-assembly.png)
+
 ## 下载
 
 在[最新发布页](https://github.com/Vctorcode-VLA/step-viewer/releases/latest)的附件里下载：
@@ -25,6 +27,16 @@
 - 测量：在模型上点选面、边、顶点，量直径、距离、中心距、夹角，以及距离在 X、Y、Z 方向上的分量，单位是毫米。每个结果标明是“精确几何”还是“近似值”。详见[测量](#测量)。
 - 零件按 STEP 文件里的颜色显示，文件没有给颜色的用固定的调色板；视图工具条上可以切换成一律按零件区分。SolidWorks 里没有单独设过颜色的装配体，文件里只有一种默认颜色，这时按零件区分更容易看清。
 - 手机版的功能与电脑版相同，界面按手机重新排过，竖屏和横屏都能用。详见[手机上的布局和操作](#手机上的布局和操作)。
+
+| 剖切 | 测量 |
+| --- | --- |
+| ![剖切：用一个平面切开装配体](docs/images/viewer-section.png) | ![测量：两个圆柱面的中心距，标明“精确几何”](docs/images/viewer-measure.png) |
+
+| 文件库 | 手机布局 |
+| --- | --- |
+| ![文件库：文件夹和带缩略图的文件](docs/images/library.png) | ![手机布局：文件库和查看页](docs/images/phone-layout.png) |
+
+截图里的模型来自 NIST 公开的 [MBE PMI 测试模型](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0)。其中的箱体装配体是用四个零件摆成的示意，不是 NIST 提供的装配体。手机布局的两张是在电脑上用手机布局拍的。
 
 ## 当前状态
 
@@ -56,7 +68,7 @@
 | `tools/` | 阶段 0 的命令行工具：`stepbench`（内存验证）、`make_test_assembly`（生成合成装配体）、`compare_reports.py`（比对报告）、`build_occt.ps1`（构建 OpenCASCADE）、`aqt_with_compiler_dirs.py`（安装 Qt 时启动 aqtinstall） |
 | `tests/` | 自动测试和小型样例文件 |
 | `packaging/` | 随电脑版一起发布的使用说明、第三方许可说明和启动脚本；安卓版的使用说明、第三方许可说明、签名脚本、打包说明的脚本和应用图标的源文件（`app_icon/`） |
-| `docs/` | 方案和测试记录 |
+| `docs/` | 方案、测试记录，以及本文用的截图（`images/`） |
 
 `_deps/` 和 `build/` 是本机生成的依赖和构建产物，不进仓库。
 
