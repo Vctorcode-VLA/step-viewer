@@ -16,18 +16,6 @@ Rectangle {
     border.width: Theme.lineWidth
     border.color: Theme.border
 
-    component Separator: Item {
-        width: parent.width
-        height: Theme.lineWidth + 2 * Theme.space8
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width
-            height: Theme.lineWidth
-            color: Theme.border
-        }
-    }
-
     DropShadow {}
 
     Column {
@@ -68,149 +56,24 @@ Rectangle {
         Repeater {
             model: root.measure.picks
 
-            delegate: Item {
-                id: pick
-
-                required property int number
-                required property string kindName
-                required property string partName
-
-                width: content.width
-                height: Theme.measureRowHeight
-
-                Rectangle {
-                    id: numberDot
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.badgeSize
-                    height: width
-                    radius: width / 2
-                    color: Theme.accent
-
-                    AppText {
-                        anchors.centerIn: parent
-                        text: pick.number
-                        color: Theme.accentText
-                        font.pixelSize: Theme.fontTiny
-                        font.weight: Font.DemiBold
-                    }
-                }
-                AppText {
-                    id: kindText
-                    anchors { left: numberDot.right; leftMargin: Theme.space8; verticalCenter: parent.verticalCenter }
-                    text: pick.kindName
-                    font.weight: Font.DemiBold
-                }
-                AppText {
-                    anchors {
-                        left: kindText.right
-                        leftMargin: Theme.space8
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                    }
-                    text: pick.partName
-                    color: Theme.text2
-                    elide: Text.ElideRight
-                }
-            }
+            delegate: MeasurePickLine { width: content.width }
         }
 
-        Separator { visible: results.count > 0 }
+        MeasureSeparator {
+            width: parent.width
+            visible: results.count > 0
+        }
 
         Repeater {
             id: results
             model: root.measure.results
 
-            delegate: Item {
-                id: result
-
-                required property bool separator
-                required property string label
-                required property string valueText
-                required property string unit
-                required property bool primary
-                required property int direction
-
-                width: content.width
-                height: separator ? rule.height : primary ? Theme.resultPrimaryHeight : Theme.resultHeight
-
-                Separator {
-                    id: rule
-                    visible: result.separator
-                }
-                Rectangle {
-                    id: swatch
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: result.direction !== MeasureTool.NoDirection
-                    width: Theme.swatchSize
-                    height: width
-                    radius: Theme.swatchRadius
-                    color: result.direction === MeasureTool.DirectionX ? Theme.axisX
-                           : result.direction === MeasureTool.DirectionY ? Theme.axisY : Theme.axisZ
-                }
-                AppText {
-                    id: labelText
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: swatch.visible ? Theme.swatchSize + Theme.swatchGap : 0
-                    visible: !result.separator
-                    text: result.label
-                    color: Theme.text2
-                }
-                AppText {
-                    anchors { right: unitText.left; rightMargin: Theme.resultGap; baseline: labelText.baseline }
-                    visible: !result.separator
-                    text: result.valueText
-                    font.pixelSize: result.primary ? Theme.fontTitle : Theme.fontBody
-                    font.weight: result.primary ? Font.DemiBold : Font.Medium
-                    font.features: { "tnum": 1 } // 等宽数字
-                }
-                AppText {
-                    id: unitText
-                    anchors { right: parent.right; baseline: labelText.baseline }
-                    visible: !result.separator
-                    width: Theme.resultUnitWidth
-                    text: result.unit
-                    color: Theme.text3
-                    font.pixelSize: Theme.fontSmall
-                }
-            }
+            delegate: MeasureResultLine { width: content.width }
         }
 
-        // 来源
-        Item {
-            id: source
-            readonly property bool approximate: root.measure.sourceKind === MeasureTool.Approximate
-
-            visible: root.measure.sourceKind !== MeasureTool.NoResult
+        MeasureSourceLine {
             width: parent.width
-            height: Theme.space8 + Math.max(tag.height, sourceText.height)
-
-            Rectangle {
-                id: tag
-                y: Theme.space8 + (source.height - Theme.space8 - height) / 2
-                width: tagText.implicitWidth + 2 * Theme.tagPadding
-                height: Theme.tagHeight
-                radius: height / 2
-                color: source.approximate ? "transparent" : Theme.surface3
-                border.width: source.approximate ? Theme.lineWidth : 0
-                border.color: Theme.borderStrong
-
-                AppText {
-                    id: tagText
-                    anchors.centerIn: parent
-                    text: source.approximate ? "近似值" : "精确几何"
-                    color: Theme.text2
-                    font.pixelSize: Theme.fontTiny
-                }
-            }
-            AppText {
-                id: sourceText
-                anchors { left: tag.right; leftMargin: Theme.space8; right: parent.right }
-                y: Theme.space8 + (source.height - Theme.space8 - height) / 2
-                text: source.approximate ? "按显示用的网格计算，数值前有“≈”" : "按文件里的几何参数计算"
-                wrapMode: Text.Wrap
-                color: Theme.text3
-                font.pixelSize: Theme.fontSmall
-            }
+            measure: root.measure
         }
 
         // 下一步的提示

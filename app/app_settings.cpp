@@ -61,8 +61,8 @@ QString StoredChoice(const QSettings& settings, const QString& key, const QStrin
 
 } // namespace
 
-AppSettings::AppSettings(const QString& dataDirOption, QObject* parent)
-    : QObject(parent), m_settings(SettingsFile(dataDirOption), QSettings::IniFormat)
+AppSettings::AppSettings(const QString& dataDirOption, bool usePhoneLayout, QObject* parent)
+    : QObject(parent), m_settings(SettingsFile(dataDirOption), QSettings::IniFormat), m_phoneLayout(usePhoneLayout)
 {
     Q_ASSERT(!g_instance);
     g_instance = this;

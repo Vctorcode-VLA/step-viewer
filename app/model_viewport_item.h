@@ -21,6 +21,7 @@
 #include "app/assembly_tree.h"
 #include "app/measure_tool.h"
 #include "app/step_document.h"
+#include "app/touch_gesture.h"
 #include "app/viewport_camera.h"
 #include "core/model_picking.h"
 
@@ -35,6 +36,8 @@ class ModelViewportItem : public QQuickRhiItem {
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged) // 选中零件和测量对象的颜色
     // 按文件里的颜色显示；为 false 时按零件区分，一律用调色板
     Q_PROPERTY(bool useFileColors READ useFileColors WRITE setUseFileColors NOTIFY useFileColorsChanged)
+    // 手机布局用：鼠标左键当作一根手指，并且不处理悬停。触摸本身不受它影响，总是按同一套规则处理
+    Q_PROPERTY(bool touchInput READ touchInput WRITE setTouchInput NOTIFY touchInputChanged)
     // 剖切：用一个垂直于坐标轴的平面切开模型。三个方向各自记住位置和是否反向，换模型时全部复原
     Q_PROPERTY(bool sectionEnabled READ sectionEnabled WRITE setSectionEnabled NOTIFY sectionChanged)
     Q_PROPERTY(SectionAxis sectionAxis READ sectionAxis WRITE setSectionAxis NOTIFY sectionChanged)
@@ -75,6 +78,8 @@ public:
     void setHighlightColor(const QColor& color);
     bool useFileColors() const { return m_useFileColors; }
     void setUseFileColors(bool use);
+    bool touchInput() const { return m_touchInput; }
+    void setTouchInput(bool touchInput);
     bool sectionEnabled() const { return m_sectionEnabled; }
     void setSectionEnabled(bool enabled);
     SectionAxis sectionAxis() const { return m_sectionAxis; }
@@ -128,6 +133,7 @@ signals:
     void measureChanged();
     void highlightColorChanged();
     void useFileColorsChanged();
+    void touchInputChanged();
     void sectionChanged();
     void cursorInViewChanged();
     void renderErrorChanged();
@@ -144,6 +150,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
     void hoverEnterEvent(QHoverEvent* event) override;
     void hoverMoveEvent(QHoverEvent* event) override;
     void hoverLeaveEvent(QHoverEvent* event) override;
@@ -159,11 +166,19 @@ private:
     void setCursorInView(bool isInside);
     // 屏幕上这一点最近的零件实例，只在隐藏的或只在可见的里找
     std::optional<PickHit> pickAt(const QPointF& position, bool amongHidden) const;
-    // 屏幕上这一点的测量对象，只在可见的里找
-    std::optional<EntityHit> pickEntityAt(const QPointF& position) const;
+    // 屏幕上这一点的测量对象，只在可见的里找。snapScale 是吸附到顶点和边的距离的倍数
+    std::optional<EntityHit> pickEntityAt(const QPointF& position, double snapScale = 1.0) const;
     ViewRay worldRayThrough(const QPointF& position) const;
     // 点选的候选条件：只要隐藏的或只要可见的。没有模型、或装配树还没跟上时为空
     std::function<bool(std::size_t part, std::size_t instance)> pickCandidates(bool amongHidden) const;
+
+    // 触摸，以及 touchInput 时当作手指的鼠标左键
+    void updateGesture(const std::vector<TouchPoint>& points);
+    void updateMouseFinger(const QPointF& position);
+    void cancelMouseFinger(); // 左键没有当作手指按着时什么也不做
+    void applyTouchStep(const TouchStep& step);
+    void tapAt(const QPointF& position);
+    void selectByLongPress(); // m_longPressTimer 到点
 
     QPointer<StepDocument> m_document;
     std::shared_ptr<const LoadedModel> m_model;
@@ -188,9 +203,10 @@ private:
     QPointF m_pressPosition;
     Qt::MouseButton m_clickButton = Qt::NoButton; // 按下后可能构成单击的键
     QPointF m_lastMousePosition; // 中键拖动的上一个位置
-    // 上一个触摸事件里参与操作的手指（最多两根）；手指增减时重新取基准，避免画面跳动
-    std::array<int, 2> m_touchIds = {-1, -1};
-    std::array<QPointF, 2> m_touchPositions;
-    // 双指操作后先抬起一根手指时，剩下的那根不应变成旋转，要等全部抬起
-    bool m_touchRotationBlocked = false;
+
+    bool m_touchInput = false;
+    TouchGesture m_gesture;
+    QPointF m_touchPressPosition; // 可能是点一下或长按的那次按压，按下的位置
+    QTimer m_longPressTimer;
+    bool m_isMouseFingerDown = false; // 左键正当作手指按着；手势被取消后，左键还按着也是 false
 };

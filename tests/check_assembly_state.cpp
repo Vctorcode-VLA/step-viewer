@@ -71,6 +71,25 @@ bool SelectsSubassembly()
     return Expect(state.flags() == Flags{0, 0, 0, 0, kSelected}, "去掉子装配后，算选中的实例不对");
 }
 
+bool ReportsOnlySelectedNode()
+{
+    AssemblyState state;
+    state.setModel(MakeModel());
+    if (!Expect(state.onlySelectedNode() == -1, "没有选中时不应有唯一选中的节点")) {
+        return false;
+    }
+    state.select(kPlate1, false);
+    if (!Expect(state.onlySelectedNode() == kPlate1, "选了一个零件时，唯一选中的节点不对")) {
+        return false;
+    }
+    state.select(kPlate2, true);
+    if (!Expect(state.onlySelectedNode() == -1, "选了多个节点时不应有唯一选中的节点")) {
+        return false;
+    }
+    state.select(kInner, false); // 下面有两个算选中的实例，但集合里只有它自己
+    return Expect(state.onlySelectedNode() == kInner, "选了一个子装配时，唯一选中的节点不对");
+}
+
 bool RestoresAfterIsolate()
 {
     AssemblyState state;
@@ -167,8 +186,8 @@ bool UndoesAndRedoes()
 
 int main()
 {
-    const bool isPassed = HidesSubassembly() && SelectsSubassembly() && RestoresAfterIsolate()
-        && UndoesAndRedoes();
+    const bool isPassed = HidesSubassembly() && SelectsSubassembly() && ReportsOnlySelectedNode()
+        && RestoresAfterIsolate() && UndoesAndRedoes();
     std::puts(isPassed ? "通过" : "未通过");
     return isPassed ? 0 : 1;
 }

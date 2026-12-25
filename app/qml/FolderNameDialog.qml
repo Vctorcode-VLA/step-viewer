@@ -30,6 +30,7 @@ AppDialog {
         input.selectAll()
     }
 
+    hasTextInput: true
     title: folderId === 0 ? "新建文件夹" : "重命名文件夹"
 
     onAccepted: {
@@ -53,7 +54,7 @@ AppDialog {
 
     Item {
         width: parent.width
-        height: Theme.space14 + input.height
+        height: Theme.dialogInputGap + input.height
 
         InputField {
             id: input
@@ -75,11 +76,11 @@ AppDialog {
     }
 
     footerData: [
-        ActionButton {
+        DialogButton {
             text: "取消"
             onClicked: dialog.close()
         },
-        ActionButton {
+        DialogButton {
             text: dialog.folderId === 0 ? "新建" : "重命名"
             kind: "primary"
             onClicked: dialog.accept()

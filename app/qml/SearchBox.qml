@@ -9,6 +9,7 @@ Rectangle {
     property string value // 外部的搜索词；外部清掉它时框里的文字跟着清
     property string placeholderText
     property string keyHint // 框里没有文字时右侧显示的快捷键
+    property string countText // 框里有文字时清除按钮左边显示的数量
     readonly property bool editing: field.activeFocus
     signal valueEdited(string text)
     signal dismissed() // 按 Esc 清空并放开了焦点
@@ -52,8 +53,9 @@ Rectangle {
 
     AppIcon {
         id: searchIcon
-        anchors { left: parent.left; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+        anchors { left: parent.left; leftMargin: Theme.searchPadding; verticalCenter: parent.verticalCenter }
         name: "search"
+        size: Theme.searchIconSize
         color: Theme.text3
     }
 
@@ -61,9 +63,10 @@ Rectangle {
         id: field
         anchors {
             left: searchIcon.right
-            leftMargin: Theme.space8
-            right: hint.visible ? hint.left : clearButton.visible ? clearButton.left : parent.right
-            rightMargin: Theme.space4
+            leftMargin: Theme.searchIconGap
+            right: hint.visible ? hint.left : count.visible ? count.left
+                   : clearButton.visible ? clearButton.left : parent.right
+            rightMargin: count.visible ? Theme.searchIconGap : Theme.space4
             top: parent.top
             bottom: parent.bottom
         }
@@ -95,12 +98,27 @@ Rectangle {
         font.pixelSize: Theme.fontTiny
     }
 
+    AppText {
+        id: count
+        anchors {
+            right: parent.right
+            rightMargin: Theme.searchPadding + Theme.searchClearIconSize + Theme.searchIconGap
+            verticalCenter: parent.verticalCenter
+        }
+        visible: field.text.length > 0 && text.length > 0
+        text: root.countText
+        color: Theme.text3
+        font.pixelSize: Theme.fontCaption
+    }
+
     IconButton {
         id: clearButton
-        anchors { right: parent.right; rightMargin: Theme.space4; verticalCenter: parent.verticalCenter }
+        anchors { right: parent.right; rightMargin: Theme.searchClearMargin; verticalCenter: parent.verticalCenter }
         visible: field.text.length > 0
-        size: Theme.smallIconButton
+        size: Theme.searchClearSize
+        iconSize: Theme.searchClearIconSize
         iconName: "close"
+        tip: Theme.phone ? "清除" : ""
         iconColor: Theme.text3
         onClicked: {
             root.valueEdited("")

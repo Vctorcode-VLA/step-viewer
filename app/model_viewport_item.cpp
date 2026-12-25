@@ -22,12 +22,13 @@ namespace {
 
 constexpr float kZoomPerStep = 1.2f; // 滚轮一格或按一次键
 constexpr float kWheelStep = 120.0f; // 普通滚轮一格的 angleDelta
-constexpr qreal kMinPinchDistance = 1.0;
 constexpr float kDragPixelsPerDoubling = 150.0f; // Shift + 中键拖动这么远，放大或缩小一倍
 constexpr qreal kPanStepRatio = 0.1; // 键盘平移一步占视图短边的比例
 constexpr double kSectionOffsetRatio = 1e-5; // 剖切面的偏移占模型包围盒对角线一半的比例
 constexpr double kVertexSnapPixels = 8.0; // 测量时光标离顶点、离边这么近就取它，否则取面
 constexpr double kEdgeSnapPixels = 6.0;
+constexpr double kTouchSnapScale = 2.0; // 手指比光标粗，吸附的距离放大这么多
+constexpr int kMouseFingerId = -1; // 左键当作手指时的 id，与触摸点的 id（不为负）不会相同
 constexpr QSize kMaxThumbnailSize(640, 400);
 constexpr double kThumbnailMarginRatio = 0.04; // 模型四周留的边，占它长边的比例
 
@@ -82,6 +83,8 @@ ModelViewportItem::ModelViewportItem(QQuickItem* parent) : QQuickRhiItem(parent)
     m_hoverTimer.setSingleShot(true);
     m_hoverTimer.setInterval(0);
     connect(&m_hoverTimer, &QTimer::timeout, this, &ModelViewportItem::updateHover);
+    m_longPressTimer.setSingleShot(true);
+    connect(&m_longPressTimer, &QTimer::timeout, this, &ModelViewportItem::selectByLongPress);
     connect(this, &ModelViewportItem::sectionChanged, this, &ModelViewportItem::scheduleHoverUpdate);
 }
 
@@ -151,6 +154,16 @@ void ModelViewportItem::setUseFileColors(bool use)
         m_useFileColors = use;
         update();
         emit useFileColorsChanged();
+    }
+}
+
+void ModelViewportItem::setTouchInput(bool touchInput)
+{
+    if (m_touchInput != touchInput) {
+        cancelMouseFinger();
+        m_touchInput = touchInput;
+        scheduleHoverUpdate();
+        emit touchInputChanged();
     }
 }
 
@@ -385,6 +398,9 @@ void ModelViewportItem::scheduleHoverUpdate()
 
 void ModelViewportItem::updateHover()
 {
+    if (m_touchInput) {
+        return; // 没有光标，对象只在手指按下时变亮，不能在这里冲掉它
+    }
     if (!isMeasuring()) {
         return; // 排队期间关掉了
     }
@@ -413,7 +429,7 @@ std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool a
     return PickInstance(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr);
 }
 
-std::optional<EntityHit> ModelViewportItem::pickEntityAt(const QPointF& position) const
+std::optional<EntityHit> ModelViewportItem::pickEntityAt(const QPointF& position, double snapScale) const
 {
     const auto isCandidate = pickCandidates(false);
     if (!isCandidate) {
@@ -421,9 +437,9 @@ std::optional<EntityHit> ModelViewportItem::pickEntityAt(const QPointF& position
     }
     const ViewRay ray = worldRayThrough(position);
     const std::optional<ClipPlane> clip = sectionPlane();
-    const double worldPerPixel = m_camera.worldPerPixel();
+    const double snapUnit = m_camera.worldPerPixel() * snapScale;
     return PickEntity(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr,
-                      kVertexSnapPixels * worldPerPixel, kEdgeSnapPixels * worldPerPixel);
+                      kVertexSnapPixels * snapUnit, kEdgeSnapPixels * snapUnit);
 }
 
 ViewRay ModelViewportItem::worldRayThrough(const QPointF& position) const
@@ -458,6 +474,13 @@ ModelViewportItem::pickCandidates(bool amongHidden) const
 
 void ModelViewportItem::mousePressEvent(QMouseEvent* event)
 {
+    if (m_touchInput && event->buttons() == Qt::LeftButton) {
+        m_isMouseFingerDown = true;
+        updateMouseFinger(event->position());
+        event->accept();
+        return;
+    }
+    cancelMouseFinger(); // 按着左键又按下别的键
     forceActiveFocus(Qt::MouseFocusReason); // 搜索框因此失去焦点
     m_cursorPosition = event->position();
     m_pressPosition = event->position();
@@ -472,6 +495,10 @@ void ModelViewportItem::mousePressEvent(QMouseEvent* event)
 
 void ModelViewportItem::mouseMoveEvent(QMouseEvent* event)
 {
+    if (m_isMouseFingerDown) {
+        updateMouseFinger(event->position());
+        return;
+    }
     const QPointF position = event->position();
     m_cursorPosition = position;
     scheduleHoverUpdate();
@@ -506,6 +533,11 @@ void ModelViewportItem::mouseDoubleClickEvent(QMouseEvent* event)
 void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
 {
     event->accept();
+    if (m_isMouseFingerDown && event->button() == Qt::LeftButton) {
+        m_isMouseFingerDown = false;
+        updateGesture({});
+        return;
+    }
     scheduleHoverUpdate(); // 松开中键后恢复悬停
     if (event->button() != m_clickButton) {
         return;
@@ -529,6 +561,11 @@ void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
         emit contextMenuRequested(event->position(),
                                   hit ? m_assembly->nodeForInstance(hit->part, hit->instance) : -1);
     }
+}
+
+void ModelViewportItem::mouseUngrabEvent()
+{
+    cancelMouseFinger(); // 正常松开之后也会走到这里，那时已经没有手指按着
 }
 
 void ModelViewportItem::hoverEnterEvent(QHoverEvent* event)
@@ -570,45 +607,103 @@ void ModelViewportItem::touchEvent(QTouchEvent* event)
         return;
     }
 
-    std::array<int, 2> ids = {-1, -1};
-    std::array<QPointF, 2> positions;
-    int count = 0;
+    std::vector<TouchPoint> points;
     for (const QEventPoint& point : event->points()) {
-        if (point.state() != QEventPoint::Released && count < 2) {
-            ids[count] = point.id();
-            positions[count] = point.position();
-            ++count;
+        if (point.state() != QEventPoint::Released) {
+            points.push_back({point.id(), point.position().x(), point.position().y()});
         }
     }
-
-    if (count > 0 && ids == m_touchIds) {
-        if (count == 2) {
-            const QPointF oldCenter = (m_touchPositions[0] + m_touchPositions[1]) / 2.0;
-            const QPointF newCenter = (positions[0] + positions[1]) / 2.0;
-            m_camera.pan(newCenter - oldCenter);
-            const qreal oldDistance = QLineF(m_touchPositions[0], m_touchPositions[1]).length();
-            const qreal newDistance = QLineF(positions[0], positions[1]).length();
-            if (oldDistance > kMinPinchDistance && newDistance > kMinPinchDistance) {
-                m_camera.zoomAt(newCenter, float(newDistance / oldDistance));
-            }
-            showCamera();
-        } else if (!m_touchRotationBlocked) {
-            m_camera.rotate(positions[0] - m_touchPositions[0]);
-            showCamera();
-        }
-    }
-    m_touchIds = ids;
-    m_touchPositions = positions;
-    if (count == 2) {
-        m_touchRotationBlocked = true;
-    } else if (count == 0) {
-        m_touchRotationBlocked = false;
-    }
+    updateGesture(points);
     event->accept();
 }
 
 void ModelViewportItem::touchUngrabEvent()
 {
-    m_touchIds = {-1, -1};
-    m_touchRotationBlocked = false;
+    applyTouchStep(m_gesture.cancel());
+}
+
+void ModelViewportItem::updateGesture(const std::vector<TouchPoint>& points)
+{
+    applyTouchStep(m_gesture.update(points, QGuiApplication::styleHints()->startDragDistance()));
+}
+
+void ModelViewportItem::updateMouseFinger(const QPointF& position)
+{
+    updateGesture({{kMouseFingerId, position.x(), position.y()}});
+}
+
+void ModelViewportItem::cancelMouseFinger()
+{
+    if (m_isMouseFingerDown) {
+        m_isMouseFingerDown = false;
+        applyTouchStep(m_gesture.cancel());
+    }
+}
+
+void ModelViewportItem::applyTouchStep(const TouchStep& step)
+{
+    switch (step.press) {
+    case TouchStep::Press::None:
+        break;
+    case TouchStep::Press::Began:
+        m_touchPressPosition = QPointF(step.pressX, step.pressY);
+        forceActiveFocus(Qt::MouseFocusReason); // 搜索框因此失去焦点，键盘收起
+        if (isMeasuring()) {
+            m_measure->setHover(m_model, pickEntityAt(m_touchPressPosition, kTouchSnapScale)); // 先变亮，抬起才选中
+        } else if (m_model) {
+            m_longPressTimer.start(QGuiApplication::styleHints()->mousePressAndHoldInterval());
+        }
+        break;
+    case TouchStep::Press::Ended:
+        m_longPressTimer.stop();
+        if (isMeasuring()) {
+            m_measure->setHover(m_model, std::nullopt);
+        }
+        break;
+    case TouchStep::Press::Tapped:
+        m_longPressTimer.stop();
+        tapAt(QPointF(step.pressX, step.pressY));
+        break;
+    }
+
+    const QPointF rotation(step.rotateX, step.rotateY);
+    const QPointF pan(step.panX, step.panY);
+    if (!rotation.isNull()) {
+        m_camera.rotate(rotation);
+        showCamera();
+    }
+    if (!pan.isNull() || step.zoomFactor != 1.0) {
+        m_camera.pan(pan);
+        m_camera.zoomAt(QPointF(step.zoomX, step.zoomY), float(step.zoomFactor));
+        showCamera();
+    }
+}
+
+void ModelViewportItem::tapAt(const QPointF& position)
+{
+    if (!m_model) {
+        return;
+    }
+    if (isMeasuring()) {
+        m_measure->click(m_model, pickEntityAt(position, kTouchSnapScale));
+        m_measure->setHover(m_model, std::nullopt);
+    } else if (m_assembly) {
+        if (const std::optional<PickHit> hit = pickAt(position, false)) {
+            m_assembly->selectInstance(hit->part, hit->instance, false);
+        } else {
+            m_assembly->clearSelection();
+        }
+    }
+}
+
+void ModelViewportItem::selectByLongPress()
+{
+    if (isMeasuring() || !m_model || !m_assembly) {
+        return;
+    }
+    // 按在空白处不算长按，手势照常继续：接着拖动是旋转，原地抬起是点一下空白
+    const std::optional<PickHit> hit = pickAt(m_touchPressPosition, false);
+    if (hit && m_gesture.longPress()) {
+        m_assembly->selectInstance(hit->part, hit->instance, true);
+    }
 }

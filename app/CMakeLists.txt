@@ -18,7 +18,9 @@ qt_add_qml_module(step_viewer
         qml/AssemblyPanel.qml
         qml/AssemblyTreeRow.qml
         qml/ConfirmDialog.qml
+        qml/ControlTip.qml
         qml/DataDirectoryPicker.qml
+        qml/DialogButton.qml
         qml/DropHint.qml
         qml/DropShadow.qml
         qml/EmptyState.qml
@@ -36,16 +38,36 @@ qt_add_qml_module(step_viewer
         qml/LoadingCard.qml
         qml/MeasureOverlay.qml
         qml/MeasurePanel.qml
+        qml/MeasurePickLine.qml
+        qml/MeasureResultLine.qml
+        qml/MeasureSeparator.qml
+        qml/MeasureSourceLine.qml
         qml/MenuEntry.qml
         qml/MenuRule.qml
         qml/MessageBanner.qml
         qml/MoveDialog.qml
+        qml/HiddenBar.qml
+        qml/FileNameDialog.qml
+        qml/FolderChip.qml
+        qml/PhoneFileCard.qml
+        qml/PhoneFileRow.qml
+        qml/PhoneLibraryPage.qml
+        qml/PhoneSettingsPage.qml
+        qml/PhoneMeasureSheet.qml
+        qml/PhoneSectionSheet.qml
+        qml/PhoneToolButton.qml
+        qml/PhoneTopBar.qml
+        qml/PhoneTreeSheet.qml
+        qml/PhoneViewerPage.qml
+        qml/SelectionBar.qml
+        qml/ViewDirectionMenu.qml
         qml/PopupMenu.qml
         qml/PositionSlider.qml
         qml/RenameField.qml
         qml/ScrollThumb.qml
         qml/SearchBox.qml
         qml/SectionBar.qml
+        qml/SectionPositionField.qml
         qml/SegmentedControl.qml
         qml/SettingsDialog.qml
         qml/SideBar.qml
@@ -67,6 +89,7 @@ qt_add_qml_module(step_viewer
         part_palette.cpp part_palette.h
         power_throttling.h
         step_document.cpp step_document.h
+        touch_gesture.cpp touch_gesture.h
         viewport_camera.cpp viewport_camera.h
         window_caption.h)
 if(WIN32)

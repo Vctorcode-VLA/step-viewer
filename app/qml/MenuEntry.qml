@@ -13,8 +13,8 @@ MenuItem {
     implicitWidth: Theme.menuWidth - 2 * Theme.menuPadding
     implicitHeight: Theme.menuItemHeight
     padding: 0
-    leftPadding: Theme.radiusMenu
-    rightPadding: Theme.radiusMenu
+    leftPadding: Theme.menuEntryPadding
+    rightPadding: Theme.menuEntryPadding
     indicator: null
     arrow: null
 
@@ -23,10 +23,11 @@ MenuItem {
             id: entryIcon
             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
             name: control.iconName
+            size: Theme.menuIconSize
             color: !control.enabled ? Theme.text3 : control.danger ? Theme.danger : Theme.text2
         }
         AppText {
-            anchors { left: entryIcon.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
+            anchors { left: entryIcon.right; leftMargin: Theme.menuEntryGap; verticalCenter: parent.verticalCenter }
             text: control.text
             color: !control.enabled ? Theme.text3 : control.danger ? Theme.danger : Theme.text
         }

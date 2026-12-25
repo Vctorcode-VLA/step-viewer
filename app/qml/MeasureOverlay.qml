@@ -95,7 +95,7 @@ Item {
                        : label.kind === MeasureTool.DeltaXLabel ? Theme.axisX
                        : label.kind === MeasureTool.DeltaYLabel ? Theme.axisY
                        : label.kind === MeasureTool.DeltaZLabel ? Theme.axisZ : Theme.text
-                font.pixelSize: label.isBadge ? Theme.fontTiny : Theme.fontSmall
+                font.pixelSize: label.isBadge ? Theme.fontTiny : Theme.fontMarkLabel
                 font.weight: Font.DemiBold
                 font.features: { "tnum": 1 } // 等宽数字
             }

@@ -49,6 +49,7 @@ Rectangle {
     ActionButton {
         id: cancelButton
         anchors { right: parent.right; rightMargin: Theme.space16 + Theme.lineWidth; verticalCenter: parent.verticalCenter }
+        implicitHeight: Theme.controlHeight
         text: root.document.cancelling ? "正在取消" : "取消"
         enabled: !root.document.cancelling
         onClicked: root.cancelRequested()

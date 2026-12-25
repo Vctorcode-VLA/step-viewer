@@ -74,6 +74,14 @@ void AssemblyState::clearSelection()
     refresh();
 }
 
+int AssemblyState::onlySelectedNode() const
+{
+    if (std::count(m_inSelection.begin(), m_inSelection.end(), 1) != 1) {
+        return -1;
+    }
+    return int(std::find(m_inSelection.begin(), m_inSelection.end(), 1) - m_inSelection.begin());
+}
+
 void AssemblyState::setHidden(int node, bool hidden)
 {
     if (!isValid(node)) {
@@ -112,9 +120,8 @@ void AssemblyState::isolateSelection()
         m_hiddenBeforeIsolate = m_isHidden;
         m_isIsolating = true;
     }
-    if (std::count(m_inSelection.begin(), m_inSelection.end(), 1) == 1) {
-        const auto only = std::find(m_inSelection.begin(), m_inSelection.end(), 1);
-        m_isolateLabel = displayName(int(only - m_inSelection.begin()));
+    if (const int only = onlySelectedNode(); only >= 0) {
+        m_isolateLabel = displayName(only);
     } else {
         m_isolateLabel = std::to_string(m_selectedShownCount + m_selectedHiddenCount) + " 个零件";
     }

@@ -6,7 +6,7 @@ import StepViewer
 ScrollBar {
     id: control
 
-    padding: Theme.space2
+    padding: Theme.scrollBarMargin
     policy: size < 1.0 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
 
     contentItem: Rectangle {

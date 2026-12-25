@@ -19,13 +19,18 @@ Rectangle {
 
     implicitHeight: Theme.assemblyRowHeight
     radius: Theme.radiusItem
-    color: isSelected ? Theme.accentTreeSelected : hover.hovered ? Theme.surface2 : "transparent"
+    color: isSelected ? Theme.accentTreeSelected : Theme.hoverEffects && hover.hovered ? Theme.surface2 : "transparent"
 
     HoverHandler { id: hover }
 
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        // 手机上长按是加选。连接之后，长按再松开不算单击，所以电脑上不连接
+        Component.onCompleted: {
+            if (Theme.phone)
+                pressAndHold.connect(() => root.assembly.select(root.node, true))
+        }
         onPressed: root.interacted()
         onClicked: mouse => {
             if (mouse.button === Qt.LeftButton) {
@@ -42,21 +47,21 @@ Rectangle {
     Item {
         id: twisty
         x: Theme.space4 + root.model.depth * Theme.assemblyIndent
-        width: Theme.iconSmall
+        width: Theme.treeTwistySize
         height: parent.height
 
         AppIcon {
             anchors.centerIn: parent
             visible: root.model.isAssembly
             name: root.model.expanded ? "chev-down" : "chev-right"
-            size: Theme.iconSmall
+            size: Theme.treeTwistySize
             color: Theme.text3
         }
+        // 手机上箭头太窄，从行的左端到图标的右端都算
         MouseArea {
             anchors.fill: parent
-            anchors.margins: -Theme.space2
-            anchors.topMargin: 0
-            anchors.bottomMargin: 0
+            anchors.leftMargin: Theme.phone ? -twisty.x : -Theme.space2
+            anchors.rightMargin: Theme.phone ? -(Theme.treeRowGap + kind.width) : -Theme.space2
             enabled: root.model.isAssembly
             onPressed: root.interacted()
             onClicked: root.assembly.toggleExpanded(root.node)
@@ -65,7 +70,7 @@ Rectangle {
 
     Item {
         id: kind
-        anchors { left: twisty.right; leftMargin: Theme.space6 }
+        anchors { left: twisty.right; leftMargin: Theme.treeRowGap }
         width: Theme.assemblyIconSize
         height: parent.height
 
@@ -93,9 +98,9 @@ Rectangle {
         id: label
         anchors {
             left: kind.right
-            leftMargin: Theme.space6
+            leftMargin: Theme.treeRowGap
             right: eye.visible ? eye.left : parent.right
-            rightMargin: eye.visible ? Theme.space6 : Theme.space2
+            rightMargin: eye.visible ? Theme.treeRowGap : Theme.treeRowEndPadding
         }
         height: parent.height
         clip: true
@@ -145,12 +150,12 @@ Rectangle {
 
     IconButton {
         id: eye
-        anchors { right: parent.right; rightMargin: Theme.space2; verticalCenter: parent.verticalCenter }
-        visible: root.hasEye && (hover.hovered || root.isHidden)
-        size: Theme.smallIconButton
-        iconSize: Theme.assemblyIconSize
+        anchors { right: parent.right; rightMargin: Theme.treeRowEndPadding; verticalCenter: parent.verticalCenter }
+        visible: root.hasEye && (Theme.phone || hover.hovered || root.isHidden)
+        size: Theme.treeEyeSize
+        iconSize: Theme.treeEyeIconSize
         iconName: root.isHidden ? "eye-off" : "eye"
-        iconColor: hover.hovered ? Theme.text2 : Theme.text3
+        iconColor: Theme.hoverEffects && hover.hovered ? Theme.text2 : Theme.text3
         focusPolicy: Qt.NoFocus
         onPressed: root.interacted()
         onClicked: root.assembly.setHidden(root.node, !root.isHidden)

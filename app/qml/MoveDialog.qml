@@ -30,6 +30,15 @@ AppDialog {
         return result
     }
 
+    // 手机的页面可能比整个对话框矮，这时列表让出高度，自己上下滑；至少留一行
+    readonly property real maximumListHeight: {
+        if (!Theme.phone)
+            return Theme.pickerMaxHeight
+        const available = maximumHeight - frameHeight - Theme.space12 - 2 * listMargin
+        return Math.max(Theme.treeItemHeight, Math.min(Theme.pickerMaxHeight, available))
+    }
+    readonly property int listMargin: Theme.space4 + Theme.lineWidth
+
     function show(id) {
         fileId = id
         targetId = -1
@@ -70,7 +79,7 @@ AppDialog {
             id: picker
             anchors.bottom: parent.bottom
             width: parent.width
-            height: Math.min(list.contentHeight, Theme.pickerMaxHeight) + 2 * (Theme.space4 + Theme.lineWidth)
+            height: Math.min(list.contentHeight, dialog.maximumListHeight) + 2 * dialog.listMargin
             radius: Theme.radiusGroup
             color: "transparent"
             border.width: Theme.lineWidth
@@ -79,7 +88,7 @@ AppDialog {
             ListView {
                 id: list
                 anchors.fill: parent
-                anchors.margins: Theme.space4 + Theme.lineWidth
+                anchors.margins: dialog.listMargin
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 acceptedButtons: Qt.NoButton
@@ -106,18 +115,18 @@ AppDialog {
         }
     }
 
-    footerLeftData: ActionButton {
+    footerLeftData: DialogButton {
         kind: "ghost"
         iconName: "folder-plus"
         text: "新建文件夹"
         onClicked: dialog.nameDialog.createIn(Math.max(0, dialog.targetId))
     }
     footerData: [
-        ActionButton {
+        DialogButton {
             text: "取消"
             onClicked: dialog.close()
         },
-        ActionButton {
+        DialogButton {
             text: "移动"
             kind: "primary"
             enabled: dialog.targetId >= 0

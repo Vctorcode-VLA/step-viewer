@@ -13,11 +13,13 @@ Button {
     readonly property color contentColor: !enabled ? Theme.text3
                                           : isFilled ? Theme.accentText
                                           : kind === "ghost" ? ghostColor : Theme.text
+    readonly property bool hoverShown: hovered && Theme.hoverEffects
     property color ghostColor: Theme.text2
     property int fontSize: Theme.fontBody
+    property int fontWeight: isFilled ? Font.DemiBold : Font.Normal // ghost 按钮禁用时一律用常规字重
 
     implicitWidth: implicitContentWidth + leftPadding + rightPadding
-    implicitHeight: Theme.controlHeight
+    implicitHeight: Theme.buttonHeight
     padding: 0
     leftPadding: Theme.buttonPadding
     rightPadding: Theme.buttonPadding
@@ -27,7 +29,7 @@ Button {
     Keys.onEnterPressed: clicked()
 
     contentItem: Row {
-        spacing: Theme.space6
+        spacing: Theme.buttonIconGap
 
         AppIcon {
             anchors.verticalCenter: parent.verticalCenter
@@ -40,7 +42,7 @@ Button {
             text: control.text
             color: control.contentColor
             font.pixelSize: control.fontSize
-            font.weight: control.isFilled ? Font.DemiBold : Font.Normal
+            font.weight: !control.enabled && control.kind === "ghost" ? Font.Normal : control.fontWeight
         }
         AppIcon {
             anchors.verticalCenter: parent.verticalCenter
@@ -58,11 +60,11 @@ Button {
                 return control.kind === "ghost" ? "transparent" : Theme.surface2
             if (control.isFilled) {
                 const base = control.kind === "danger" ? Theme.danger : Theme.accent
-                return control.down ? Qt.darker(base, 1.15) : control.hovered ? Qt.darker(base, 1.07) : base
+                return control.down ? Qt.darker(base, 1.15) : control.hoverShown ? Qt.darker(base, 1.07) : base
             }
             if (control.down)
                 return Theme.surface3
-            if (control.hovered)
+            if (control.hoverShown)
                 return Theme.surface2
             return control.kind === "ghost" ? "transparent" : Theme.surface
         }

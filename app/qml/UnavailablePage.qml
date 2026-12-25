@@ -1,4 +1,4 @@
-// 数据目录或数据库打不开时的整页说明
+// 数据目录或数据库打不开时的整页说明。手机上没有数据目录可改，只有原因和“退出”
 import QtQuick
 import StepViewer
 
@@ -44,6 +44,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WrapAnywhere
+                visible: !Theme.phone
                 text: `数据目录：${Theme.nativePath(AppSettings.dataDirectory)}`
                 color: Theme.text3
                 font.pixelSize: Theme.fontSmall
@@ -52,7 +53,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WrapAnywhere
-                visible: AppSettings.nextDataDirectory !== AppSettings.dataDirectory
+                visible: !Theme.phone && AppSettings.nextDataDirectory !== AppSettings.dataDirectory
                 text: `已记下，重启应用后改用：${Theme.nativePath(AppSettings.nextDataDirectory) || "默认位置"}`
             }
             Item {
@@ -65,11 +66,13 @@ Item {
                     spacing: Theme.space8
 
                     ActionButton {
+                        visible: !Theme.phone
                         kind: "primary"
                         text: "更改数据目录"
                         onClicked: picker.change()
                     }
                     ActionButton {
+                        visible: !Theme.phone
                         text: "恢复默认位置"
                         onClicked: picker.restore()
                     }

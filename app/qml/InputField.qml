@@ -8,8 +8,8 @@ TextField {
 
     implicitHeight: Theme.smallControlHeight
     padding: 0
-    leftPadding: Theme.space8
-    rightPadding: Theme.space8
+    leftPadding: Theme.inputPadding
+    rightPadding: Theme.inputPadding
     verticalAlignment: TextInput.AlignVCenter
     font.pixelSize: Theme.fontBody
     color: Theme.text

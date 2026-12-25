@@ -68,6 +68,10 @@ class AssemblyTree : public QObject {
     Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY stateChanged)
     Q_PROPERTY(int shownCount READ shownCount NOTIFY stateChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY stateChanged)
+    // 只选了一个节点（零件实例或子装配）时是它的名称，否则是“N 个零件”；没有选中时为空
+    Q_PROPERTY(QString selectionLabel READ selectionLabel NOTIFY stateChanged)
+    // 只选了一个节点时是它的序号，否则为 0。0 表示不显示
+    Q_PROPERTY(int selectionOccurrence READ selectionOccurrence NOTIFY stateChanged)
     // 算选中的实例全部已隐藏；没有选中时为 false
     Q_PROPERTY(bool selectionAllHidden READ selectionAllHidden NOTIFY stateChanged)
     Q_PROPERTY(bool isolating READ isolating NOTIFY stateChanged)
@@ -90,6 +94,8 @@ public:
     int hiddenCount() const { return m_state.hiddenCount(); }
     int shownCount() const { return instanceCount() - hiddenCount(); }
     bool hasSelection() const { return m_state.hasSelection(); }
+    QString selectionLabel() const;
+    int selectionOccurrence() const;
     bool selectionAllHidden() const { return hasSelection() && m_state.selectedShownCount() == 0; }
     bool isolating() const { return m_state.isIsolating(); }
     QString isolateLabel() const { return QString::fromStdString(m_state.isolateLabel()); }

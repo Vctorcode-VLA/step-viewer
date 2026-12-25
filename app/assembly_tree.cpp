@@ -95,6 +95,23 @@ void AssemblyTree::setSearchText(const QString& text)
     emit stateChanged(); // matchCount
 }
 
+QString AssemblyTree::selectionLabel() const
+{
+    if (!hasSelection()) {
+        return {};
+    }
+    const int only = m_state.onlySelectedNode();
+    return only >= 0
+        ? m_nodeRows[only].name
+        : QStringLiteral("%1 个零件").arg(m_state.selectedShownCount() + m_state.selectedHiddenCount());
+}
+
+int AssemblyTree::selectionOccurrence() const
+{
+    const int only = m_state.onlySelectedNode();
+    return only >= 0 ? m_nodeRows[only].occurrence : 0;
+}
+
 void AssemblyTree::toggleExpanded(int node)
 {
     const bool isAssembly = node >= 0 && node < m_nodeRows.size() && m_nodeRows[node].isAssembly;

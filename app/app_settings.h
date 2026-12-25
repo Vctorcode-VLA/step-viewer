@@ -31,11 +31,13 @@ class AppSettings : public QObject {
     // 重启后使用的数据目录。可以赋路径或 file: 地址；空字符串表示默认位置，重启时再确定
     Q_PROPERTY(QString nextDataDirectory READ nextDataDirectory WRITE setNextDataDirectory NOTIFY
                    nextDataDirectoryChanged)
+    // 用手机布局。安卓上恒为 true，电脑上只有自检选项 --phone-layout 会打开
+    Q_PROPERTY(bool phoneLayout READ phoneLayout CONSTANT)
 
 public:
     // dataDirOption 是命令行 --data-dir 的值：非空时数据和设置都放在那里，忽略设置里保存的数据目录。
-    // 这个参数不能有默认值：类可以默认构造时，QML 会自己建一个实例，不调用 create()。
-    explicit AppSettings(const QString& dataDirOption, QObject* parent = nullptr);
+    // 参数不能都有默认值：类可以默认构造时，QML 会自己建一个实例，不调用 create()。
+    explicit AppSettings(const QString& dataDirOption, bool usePhoneLayout, QObject* parent = nullptr);
     ~AppSettings() override;
 
     static AppSettings* create(QQmlEngine* engine, QJSEngine* scriptEngine);
@@ -57,6 +59,7 @@ public:
     QString dataDirectory() const { return m_dataDirectory; }
     QString nextDataDirectory() const { return m_nextDataDirectory; }
     void setNextDataDirectory(const QString& directory);
+    bool phoneLayout() const { return m_phoneLayout; }
 
     Q_INVOKABLE void setWindowCaptionColor(QWindow* window, const QColor& color);
 
@@ -83,4 +86,5 @@ private:
     bool m_fileColorsShown = true;
     QString m_dataDirectory;
     QString m_nextDataDirectory;
+    const bool m_phoneLayout;
 };

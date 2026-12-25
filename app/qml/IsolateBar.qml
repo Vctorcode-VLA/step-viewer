@@ -6,10 +6,14 @@ Rectangle {
     id: root
 
     property string label
+    property real maximumWidth: Infinity // 名称太长时省略，整条不超过这个宽度
+    // 除名称以外各部分的宽度
+    readonly property real frameWidth: Theme.space12 + Theme.isolateBarEndPadding + 2 * Theme.lineWidth
+                                       + isolateIcon.width + prefix.width + exitButton.width + 2 * row.spacing
     signal exitRequested()
 
-    implicitWidth: row.width + Theme.space12 + Theme.radiusItem + 2 * Theme.lineWidth
-    implicitHeight: exitButton.height + 2 * (Theme.radiusItem + Theme.lineWidth)
+    implicitWidth: row.width + Theme.space12 + Theme.isolateBarEndPadding + 2 * Theme.lineWidth
+    implicitHeight: exitButton.height + 2 * (Theme.isolateBarPadding + Theme.lineWidth)
     radius: Theme.radiusCard
     color: Theme.surface
     border.width: Theme.lineWidth
@@ -24,6 +28,7 @@ Rectangle {
         spacing: Theme.space10
 
         AppIcon {
+            id: isolateIcon
             anchors.verticalCenter: parent.verticalCenter
             name: "isolate"
             color: Theme.accent
@@ -31,12 +36,18 @@ Rectangle {
         Row {
             anchors.verticalCenter: parent.verticalCenter
 
-            AppText { text: "孤立：" }
             AppText {
-                width: Math.min(implicitWidth, Theme.isolateLabelMaxWidth)
+                id: prefix
+                text: "孤立："
+                font.pixelSize: Theme.fontIsolateLabel
+            }
+            AppText {
+                width: Math.min(implicitWidth, Theme.isolateLabelMaxWidth,
+                                Math.max(0, root.maximumWidth - root.frameWidth))
                 text: root.label
                 elide: Text.ElideRight
                 maximumLineCount: 1
+                font.pixelSize: Theme.fontIsolateLabel
                 font.weight: Font.DemiBold
             }
         }

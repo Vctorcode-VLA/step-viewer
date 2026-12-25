@@ -1,14 +1,18 @@
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
 #include <QImage>
+#include <QList>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QStyleHints>
 #include <QTimer>
+#include <QVariantMap>
 
 #include "app/app_settings.h"
 #include "app/file_library.h"
@@ -17,6 +21,23 @@
 #include "library/library_paths.h"
 
 namespace {
+
+constexpr int kPhoneLongPressMs = 500; // 手机布局的长按时间，按钮、列表和三维视图都用它
+
+// 用 separator 隔开的 count 个非负整数；写法不对时为空
+std::optional<QList<int>> ParseIntegers(const QString& text, QChar separator, int count)
+{
+    QList<int> numbers;
+    for (const QString& part : text.split(separator)) {
+        bool isNumber = false;
+        const int number = part.toInt(&isNumber);
+        if (!isNumber || number < 0) {
+            return std::nullopt;
+        }
+        numbers.append(number);
+    }
+    return numbers.size() == count ? std::optional(numbers) : std::nullopt;
+}
 
 void ExitWithError(const QString& message)
 {
@@ -32,7 +53,9 @@ void SaveScreenshotAndExit(QQuickWindow* window, const QString& file)
     const QImage image = window->grabWindow();
     QTimer::singleShot(0, window, [window, image, file] {
         const auto* viewport = window->findChild<ModelViewportItem*>();
-        if (viewport && !viewport->renderError().isEmpty()) {
+        if (!viewport) {
+            ExitWithError(QStringLiteral("窗口里没有三维视图"));
+        } else if (!viewport->renderError().isEmpty()) {
             ExitWithError(viewport->renderError());
         } else if (!image.save(file)) {
             ExitWithError(QStringLiteral("无法保存截图：") + file);
@@ -65,6 +88,16 @@ int main(int argc, char* argv[])
         QStringLiteral("文件库、缓存和设置都放在这个目录，不用设置里保存的数据目录，供自检和测试用"),
         QStringLiteral("目录"));
     parser.addOption(dataDirOption);
+    // 下面两个只用于在电脑上自检手机布局，不出现在帮助里
+    QCommandLineOption phoneLayoutOption(QStringLiteral("phone-layout"),
+                                         QStringLiteral("用手机布局，窗口内容区是这个大小"), QStringLiteral("宽x高"));
+    phoneLayoutOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(phoneLayoutOption);
+    QCommandLineOption safeMarginsOption(QStringLiteral("safe-margins"),
+                                         QStringLiteral("模拟手机的状态栏、导航条和挖孔占去的四边"),
+                                         QStringLiteral("上,右,下,左"));
+    safeMarginsOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(safeMarginsOption);
     parser.process(app);
     const QStringList files = parser.positionalArguments();
     const bool isSelfCheck = parser.isSet(screenshotOption);
@@ -74,6 +107,39 @@ int main(int argc, char* argv[])
         // 当作没有指定的话，会用到真实的数据目录
         std::fprintf(stderr, "--data-dir 需要指定目录\n");
         return 1;
+    }
+    QVariantMap phoneWindow; // 自检时根窗口的大小和模拟的四边
+    if (parser.isSet(phoneLayoutOption)) {
+        const auto size = ParseIntegers(parser.value(phoneLayoutOption), QLatin1Char('x'), 2);
+        if (!size || size->contains(0)) {
+            std::fprintf(stderr, "--phone-layout 的格式是 <宽x高>，例如 360x716\n");
+            return 1;
+        }
+        phoneWindow.insert(QStringLiteral("width"), size->at(0));
+        phoneWindow.insert(QStringLiteral("height"), size->at(1));
+    }
+    if (parser.isSet(safeMarginsOption)) {
+        const auto margins = ParseIntegers(parser.value(safeMarginsOption), QLatin1Char(','), 4);
+        if (!margins) {
+            std::fprintf(stderr, "--safe-margins 的格式是 <上,右,下,左>，例如 36,0,48,0\n");
+            return 1;
+        }
+        if (!parser.isSet(phoneLayoutOption)) {
+            std::fprintf(stderr, "--safe-margins 只能和 --phone-layout 一起用\n");
+            return 1;
+        }
+        phoneWindow.insert(QStringLiteral("simulatedSafeTop"), margins->at(0));
+        phoneWindow.insert(QStringLiteral("simulatedSafeRight"), margins->at(1));
+        phoneWindow.insert(QStringLiteral("simulatedSafeBottom"), margins->at(2));
+        phoneWindow.insert(QStringLiteral("simulatedSafeLeft"), margins->at(3));
+    }
+#ifdef Q_OS_ANDROID
+    const bool usePhoneLayout = true;
+#else
+    const bool usePhoneLayout = parser.isSet(phoneLayoutOption);
+#endif
+    if (usePhoneLayout) {
+        QGuiApplication::styleHints()->setMousePressAndHoldInterval(kPhoneLongPressMs);
     }
     if (!dataDirectory.isEmpty()) {
         // Qt Quick 默认把编译好的图形管线存到系统的应用缓存目录，独立环境不去写它
@@ -89,13 +155,15 @@ int main(int argc, char* argv[])
 #endif
 
     // 这几个对象都要比 engine 存在得久
-    AppSettings settings(dataDirectory);
+    AppSettings settings(dataDirectory, usePhoneLayout);
     const LibraryPaths paths(settings.dataDirectory());
     FileLibrary library(paths, &settings);
     StepDocument document(paths, !parser.isSet(noCacheOption));
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{QStringLiteral("document"), QVariant::fromValue(&document)},
-                                 {QStringLiteral("library"), QVariant::fromValue(&library)}});
+    QVariantMap windowProperties = phoneWindow;
+    windowProperties.insert(QStringLiteral("document"), QVariant::fromValue(&document));
+    windowProperties.insert(QStringLiteral("library"), QVariant::fromValue(&library));
+    engine.setInitialProperties(windowProperties);
     engine.loadFromModule("StepViewer", "Main");
     if (engine.rootObjects().isEmpty()) {
         return 1;

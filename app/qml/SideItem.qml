@@ -20,7 +20,7 @@ Rectangle {
 
     implicitHeight: Theme.treeItemHeight
     radius: Theme.radiusControl
-    color: selected ? Theme.accentTreeSelected : hover.hovered ? Theme.surface3 : "transparent"
+    color: selected ? Theme.accentTreeSelected : Theme.hoverEffects && hover.hovered ? Theme.surface3 : "transparent"
 
     HoverHandler { id: hover }
 
@@ -52,8 +52,11 @@ Rectangle {
             size: Theme.iconSmall
             color: Theme.text3
         }
+        // 手机上箭头太窄，从行的左端到图标的右端都算
         MouseArea {
             anchors.fill: parent
+            anchors.leftMargin: Theme.phone ? -twisty.x : 0
+            anchors.rightMargin: Theme.phone ? -itemIcon.width : 0
             enabled: root.hasTwisty && root.hasChildren
             onClicked: root.toggled()
         }

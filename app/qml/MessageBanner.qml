@@ -7,6 +7,7 @@ Rectangle {
 
     property string message
     property bool isError: true
+    property string iconName: isError ? "warn" : "check"
     property bool dismissable: true
     signal dismissed()
 
@@ -20,7 +21,7 @@ Rectangle {
     AppIcon {
         id: bannerIcon
         anchors { left: parent.left; leftMargin: Theme.space14 + Theme.lineWidth; verticalCenter: parent.verticalCenter }
-        name: root.isError ? "warn" : "check"
+        name: root.iconName
         color: root.isError ? Theme.danger : Theme.accent
     }
     AppText {

@@ -12,7 +12,7 @@ Item {
 
     // 滑块头的中心走 sliderWidth，两头各多出半个滑块头
     implicitWidth: Theme.sliderWidth + Theme.sliderThumbSize
-    implicitHeight: Theme.smallButtonHeight
+    implicitHeight: Theme.compactControlHeight
     enabled: to > from
 
     Rectangle {

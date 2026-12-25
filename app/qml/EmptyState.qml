@@ -41,12 +41,13 @@ Rectangle {
             wrapMode: Text.Wrap
             text: root.description
             color: Theme.text3
+            font.pixelSize: Theme.fontEmptyText
         }
         Item {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: root.canImport
             width: importButton.width
-            height: importButton.height + Theme.space14 - parent.spacing
+            height: importButton.height + Theme.emptyButtonGap - parent.spacing
 
             ActionButton {
                 id: importButton

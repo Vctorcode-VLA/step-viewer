@@ -36,11 +36,11 @@ AppDialog {
     }
 
     footerData: [
-        ActionButton {
+        DialogButton {
             text: "取消"
             onClicked: dialog.close()
         },
-        ActionButton {
+        DialogButton {
             text: dialog.confirmText
             kind: dialog.destructive ? "danger" : "primary"
             onClicked: dialog.accept()

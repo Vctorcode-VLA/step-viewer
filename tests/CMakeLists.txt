@@ -60,6 +60,13 @@ target_link_libraries(check_assembly_state PRIVATE step_core tools_common)
 
 add_test(NAME assembly_state COMMAND check_assembly_state)
 
+# 触摸手势的分辨，不需要 STEP 文件，也不依赖 Qt
+add_executable(check_touch_gesture check_touch_gesture.cpp ${PROJECT_SOURCE_DIR}/app/touch_gesture.cpp)
+target_include_directories(check_touch_gesture PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(check_touch_gesture PRIVATE tools_common)
+
+add_test(NAME touch_gesture COMMAND check_touch_gesture)
+
 # 文件库。依赖 Qt 的动态库，所以不链接带 -static 的 tools_common
 add_executable(check_file_library check_file_library.cpp)
 target_link_libraries(check_file_library PRIVATE step_library)

@@ -44,6 +44,7 @@ public:
     void clearSelection();
     bool isInSelection(int node) const { return isValid(node) && m_inSelection[node]; }
     bool isSelected(int node) const { return isValid(node) && m_isSelected[node]; } // 算选中
+    int onlySelectedNode() const; // 选中集合里恰好有一个节点时返回它，否则 -1
     bool hasSelection() const { return m_selectedShownCount + m_selectedHiddenCount > 0; }
 
     void setHidden(int node, bool hidden); // 作用于它下面的全部实例
