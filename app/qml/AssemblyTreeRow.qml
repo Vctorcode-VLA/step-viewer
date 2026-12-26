@@ -19,9 +19,24 @@ Rectangle {
 
     implicitHeight: Theme.assemblyRowHeight
     radius: Theme.radiusItem
-    color: isSelected ? Theme.accentTreeSelected : Theme.hoverEffects && hover.hovered ? Theme.surface2 : "transparent"
+    color: isSelected ? Theme.assemblyRowSelected : Theme.hoverEffects && hover.hovered ? Theme.surface2 : "transparent"
 
     HoverHandler { id: hover }
+
+    // 选中行左边的色条：整行大小的圆角矩形只露出左边这一条，圆角与行的底色对齐
+    Item {
+        visible: root.isSelected && width > 0
+        width: Theme.assemblyRowSelectedBarWidth
+        height: parent.height
+        clip: true
+
+        Rectangle {
+            width: root.width
+            height: parent.height
+            radius: root.radius
+            color: Theme.accent
+        }
+    }
 
     MouseArea {
         anchors.fill: parent

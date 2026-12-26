@@ -50,7 +50,9 @@ private:
     // 以下两个失败时返回 false，原因由 reportError 记录
     bool uploadModel(QRhiResourceUpdateBatch* updates);
     bool createPipelines();
+    bool createOccludedHighlightPipelines(); // 失败时返回 false，模型照常显示，不报错
     std::unique_ptr<QRhiGraphicsPipeline> createPipeline(const QString& vertexShader,
+                                                         const QString& fragmentShader,
                                                          const QRhiVertexInputLayout& layout) const;
     void writeInstances(QRhiResourceUpdateBatch* updates); // 整个重写 m_instanceBuffer，末尾的高亮槽位清零
     void writeFaceHighlights(QRhiResourceUpdateBatch* updates) const; // 写 m_instanceBuffer 末尾的槽位
@@ -59,11 +61,18 @@ private:
                                 const std::array<double, 12>& toWorld) const;
     bool isHidden(std::uint32_t instance) const;
     SectionSide sectionSide(std::uint32_t instance) const;
+    bool isDrawn(std::uint32_t instance) const; // 没有隐藏，也没有整个被切掉
+    bool needsOccludedHighlights() const;
     bool isSectionFacingViewer() const;
     void setPartInput(QRhiCommandBuffer* cb, const PartBuffers& part) const;
     void setInstance(QRhiCommandBuffer* cb, std::uint32_t instance) const;
     void drawSurfaces(QRhiCommandBuffer* cb) const;
     void drawCaps(QRhiCommandBuffer* cb) const; // 每个被切开的实例的截面
+    // 选中的实例被别的零件挡住的部分染一层淡的强调色。要在表面和截面都画完、模板全为 0 时调用，之后模板不再是 0。
+    // hasCaps 表示这一帧画了截面：选中的实例自己看得见的截面也不染
+    void drawOccludedHighlights(QRhiCommandBuffer* cb, bool hasCaps) const;
+    void markSelectedCaps(QRhiCommandBuffer* cb) const; // 选中的实例看得见的截面，模板标成非 0
+    void drawSelectedInstances(QRhiCommandBuffer* cb) const; // 用当前的管线
     void drawFaceHighlights(QRhiCommandBuffer* cb) const;
     // 实例在屏幕上的范围，四周多留一点；完全在视图外时宽或高为 0
     QRhiScissor screenBounds(std::uint32_t instance, const QMatrix4x4& viewProjection) const;
@@ -84,6 +93,7 @@ private:
     QColor m_highlightColor;
     bool m_useFileColors = true;
     bool m_isMeasuring = false; // 测量时不画选中零件的高亮
+    float m_occludedHighlightOpacity = 0.0f; // 0 表示不画被挡住的部分
     std::vector<FaceHighlight> m_faceHighlights; // 只存 m_model 的，最多 kMaxFaceHighlights 个
     bool m_instancesNeedWrite = false;
     bool m_highlightsNeedWrite = false;
@@ -101,4 +111,9 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_parityPipeline; // 只写模板：视线穿过表面的次数是奇数还是偶数
     std::unique_ptr<QRhiGraphicsPipeline> m_capPipeline;    // 在模板不为 0 的地方画截面，并把模板清回 0
     std::unique_ptr<QRhiGraphicsPipeline> m_highlightPipeline; // 在已画好的表面上重画要变色的面
+    // 这三条第一次用到时才创建，与上面四条一起作废
+    std::unique_ptr<QRhiGraphicsPipeline> m_occludedMarkPipeline; // 只写模板：选中的实例自己看得见的地方记 1
+    std::unique_ptr<QRhiGraphicsPipeline> m_occludedCapPipeline; // 只写模板：选中的实例看得见的截面记 0x81
+    std::unique_ptr<QRhiGraphicsPipeline> m_occludedTintPipeline; // 在模板为 0 的地方染色，每个像素只染一次
+    bool m_occludedPipelinesFailed = false; // 创建失败过，不再每帧重试
 };

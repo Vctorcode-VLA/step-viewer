@@ -217,6 +217,7 @@ Item {
             assembly: assemblyTree
             measure: measureTool
             highlightColor: Theme.accent
+            occludedHighlightOpacity: Theme.occludedHighlightOpacity
             useFileColors: AppSettings.fileColorsShown
             onModelDisplayed: {
                 const target = page.library.thumbnailTarget(page.fileId)
@@ -225,10 +226,13 @@ Item {
             }
             onThumbnailSaved: pngFile => page.library.thumbnailSaved(pngFile)
             onContextMenuRequested: (position, node) => {
-                if (node < 0)
+                if (node < 0) {
                     assemblyTree.clearSelection()
-                else if (!assemblyTree.isSelected(node))
-                    assemblyTree.select(node, false)
+                } else {
+                    if (!assemblyTree.isSelected(node))
+                        assemblyTree.select(node, false)
+                    assemblyTree.reveal(node)
+                }
                 page.showContextMenu(modelView, position.x, position.y, node < 0)
             }
         }
@@ -237,6 +241,13 @@ Item {
             anchors.fill: modelView
             visible: measureTool.active
             measure: measureTool
+        }
+
+        PartAxesOverlay {
+            anchors.fill: modelView
+            clip: true // 原点可能在视图外
+            visible: modelView.hasSelectionAxes && !measureTool.active
+            viewport: modelView
         }
 
         ViewHud {

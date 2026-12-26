@@ -17,9 +17,11 @@
 #include <QSharedPointer>
 #include <QString>
 #include <QTimer>
+#include <QVector3D>
 
 #include "app/assembly_tree.h"
 #include "app/measure_tool.h"
+#include "app/part_axes.h"
 #include "app/step_document.h"
 #include "app/touch_gesture.h"
 #include "app/viewport_camera.h"
@@ -34,6 +36,9 @@ class ModelViewportItem : public QQuickRhiItem {
     // 测量打开时，左键单击和悬停的对象交给它，不再选零件。要与视图用同一个 document
     Q_PROPERTY(MeasureTool* measure READ measure WRITE setMeasure NOTIFY measureChanged)
     Q_PROPERTY(QColor highlightColor READ highlightColor WRITE setHighlightColor NOTIFY highlightColorChanged) // 选中零件和测量对象的颜色
+    // 选中的零件被别的零件挡住的部分，透过去显出这么浓的 highlightColor；0 表示不显示（手机上不设）
+    Q_PROPERTY(qreal occludedHighlightOpacity READ occludedHighlightOpacity WRITE setOccludedHighlightOpacity
+                   NOTIFY occludedHighlightOpacityChanged)
     // 按文件里的颜色显示；为 false 时按零件区分，一律用调色板
     Q_PROPERTY(bool useFileColors READ useFileColors WRITE setUseFileColors NOTIFY useFileColorsChanged)
     // 手机布局用：鼠标左键当作一根手指，并且不处理悬停。触摸本身不受它影响，总是按同一套规则处理
@@ -48,6 +53,12 @@ class ModelViewportItem : public QQuickRhiItem {
     // 模型包围盒在当前方向上的两端；没有模型时都是 0
     Q_PROPERTY(double sectionMinimum READ sectionMinimum NOTIFY sectionChanged)
     Q_PROPERTY(double sectionMaximum READ sectionMaximum NOTIFY sectionChanged)
+    // 只选中一个零件实例、它没有隐藏也没有被剖切整个切掉时，它自身坐标系的原点和三根轴在屏幕上的样子，由界面画出来
+    Q_PROPERTY(bool hasSelectionAxes READ hasSelectionAxes NOTIFY selectionAxesChanged)
+    // 原点在视图里的位置（像素），可能在视图外
+    Q_PROPERTY(QPointF selectionAxesOrigin READ selectionAxesOrigin NOTIFY selectionAxesChanged)
+    // X、Y、Z 各一个，固定 3 个：x、y 是单位轴向在屏幕上的分量（向右、向下为正），z 是朝向观察者的分量
+    Q_PROPERTY(QList<QVector3D> selectionAxesDirections READ selectionAxesDirections NOTIFY selectionAxesChanged)
     Q_PROPERTY(bool cursorInView READ cursorInView NOTIFY cursorInViewChanged)
     Q_PROPERTY(QString renderError READ renderError NOTIFY renderErrorChanged)
 
@@ -76,6 +87,8 @@ public:
     void setMeasure(MeasureTool* measure);
     QColor highlightColor() const { return m_highlightColor; }
     void setHighlightColor(const QColor& color);
+    qreal occludedHighlightOpacity() const { return m_occludedHighlightOpacity; }
+    void setOccludedHighlightOpacity(qreal opacity); // 夹到 [0, 1]
     bool useFileColors() const { return m_useFileColors; }
     void setUseFileColors(bool use);
     bool touchInput() const { return m_touchInput; }
@@ -90,6 +103,9 @@ public:
     void setSectionFlipped(bool flipped);
     double sectionMinimum() const { return m_model ? m_model->bbox[m_sectionAxis] : 0.0; }
     double sectionMaximum() const { return m_model ? m_model->bbox[m_sectionAxis + 3] : 0.0; }
+    bool hasSelectionAxes() const { return m_selectionAxes.has_value(); }
+    QPointF selectionAxesOrigin() const { return m_selectionAxesOrigin; }
+    QList<QVector3D> selectionAxesDirections() const { return m_selectionAxesDirections; }
     bool cursorInView() const { return m_cursorInView; }
     QString renderError() const { return m_renderError; } // 图形设备不能显示时的原因，正常时为空
     void setRenderError(const QString& error);
@@ -132,9 +148,11 @@ signals:
     void assemblyChanged();
     void measureChanged();
     void highlightColorChanged();
+    void occludedHighlightOpacityChanged();
     void useFileColorsChanged();
     void touchInputChanged();
     void sectionChanged();
+    void selectionAxesChanged();
     void cursorInViewChanged();
     void renderErrorChanged();
     // 右键单击。node 是光标下可见的零件实例的节点，点在空白处时为 -1。没有模型时不发
@@ -161,6 +179,8 @@ protected:
 private:
     void showDocumentModel();
     void showCamera(); // m_camera 或模型变化后调用：重画，并把相机交给 m_measure
+    void updateSelectionAxes();  // 选中、隐藏、剖切或模型变化后重新决定画谁的坐标系
+    void projectSelectionAxes(); // 按当前相机算出屏幕上的原点和方向并通知
     void scheduleHoverUpdate(); // 光标下的对象可能变了；没有在测量时什么也不做
     void updateHover();
     void setCursorInView(bool isInside);
@@ -191,12 +211,17 @@ private:
     QPointer<MeasureTool> m_measure;
     QTimer m_hoverTimer; // 间隔为 0：一轮事件里的多次变化合并成一次点选
     QColor m_highlightColor;
+    qreal m_occludedHighlightOpacity = 0.0;
     bool m_useFileColors = true;
 
     bool m_sectionEnabled = false;
     SectionAxis m_sectionAxis = SectionX;
     std::array<double, 3> m_sectionPositions = {}; // 按 SectionAxis 取
     std::array<bool, 3> m_sectionFlips = {};
+
+    std::optional<PartAxes> m_selectionAxes; // 世界坐标；为空时不画
+    QPointF m_selectionAxesOrigin;
+    QList<QVector3D> m_selectionAxesDirections = QList<QVector3D>(3);
 
     QPointF m_cursorPosition;
     bool m_cursorInView = false;

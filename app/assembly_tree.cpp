@@ -186,20 +186,42 @@ QString AssemblyTree::instanceLabel(std::size_t part, std::size_t instance) cons
     return row.occurrence > 0 ? row.name + QStringLiteral("<%1>").arg(row.occurrence) : row.name;
 }
 
+std::optional<AssemblyTree::InstanceIndex> AssemblyTree::onlySelectedInstance() const
+{
+    const int node = m_state.onlySelectedNode();
+    if (node < 0 || m_state.isHidden(node)) {
+        return std::nullopt;
+    }
+    const AssemblyNode& source = m_state.model()->nodes[node];
+    if (source.part < 0) { // 子装配
+        return std::nullopt;
+    }
+    return InstanceIndex{std::size_t(source.part), std::size_t(source.instance)};
+}
+
+void AssemblyTree::reveal(int node)
+{
+    if (node < 0 || node >= m_state.nodeCount()) {
+        return;
+    }
+    if (expandParents(node)) {
+        refreshRows();
+    }
+    const int row = rowOf(node);
+    if (row >= 0) {
+        emit revealRequested(row, true);
+    }
+}
+
 void AssemblyTree::selectInstance(std::size_t part, std::size_t instance, bool toggle)
 {
     const int node = nodeForInstance(part, instance);
     m_state.select(node, toggle);
-    if (m_searchText.trimmed().isEmpty()) { // 搜索时不动展开状态，清空搜索后要回到原来的样子
-        const std::vector<AssemblyNode>& nodes = m_state.model()->nodes;
-        for (int parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent) {
-            m_isExpanded[parent] = 1;
-        }
-    }
+    expandParents(node);
     publishState();
     const int row = rowOf(node);
     if (row >= 0) {
-        emit revealRequested(row);
+        emit revealRequested(row, m_state.isInSelection(node));
     }
 }
 
@@ -318,6 +340,20 @@ void AssemblyTree::refreshRows()
         }
     }
     m_rows.setRecords(rows);
+}
+
+bool AssemblyTree::expandParents(int node)
+{
+    if (!m_searchText.trimmed().isEmpty()) {
+        return false; // 搜索时不动展开状态，清空搜索后要回到原来的样子
+    }
+    bool changed = false;
+    const std::vector<AssemblyNode>& nodes = m_state.model()->nodes;
+    for (int parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent) {
+        changed = changed || !m_isExpanded[parent];
+        m_isExpanded[parent] = 1;
+    }
+    return changed;
 }
 
 int AssemblyTree::rowOf(int node) const

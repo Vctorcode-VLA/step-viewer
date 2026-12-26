@@ -46,6 +46,7 @@ qt_add_qml_module(step_viewer
         qml/MenuRule.qml
         qml/MessageBanner.qml
         qml/MoveDialog.qml
+        qml/PartAxesOverlay.qml
         qml/HiddenBar.qml
         qml/FileNameDialog.qml
         qml/FolderChip.qml
@@ -88,6 +89,7 @@ qt_add_qml_module(step_viewer
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h
         parse_stats.cpp parse_stats.h
+        part_axes.cpp part_axes.h
         part_palette.cpp part_palette.h
         power_throttling.h
         process_memory.h
@@ -103,7 +105,7 @@ else()
     target_sources(step_viewer PRIVATE process_memory_linux.cpp)
 endif()
 qt_add_shaders(step_viewer "model_shaders" PREFIX "/" FILES
-    shaders/model.vert shaders/model.frag shaders/cap.vert)
+    shaders/model.vert shaders/model.frag shaders/tint.frag shaders/cap.vert)
 
 target_include_directories(step_viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(step_viewer PRIVATE step_core step_library Qt6::Quick Qt6::GuiPrivate)

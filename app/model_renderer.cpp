@@ -35,12 +35,28 @@ constexpr double kBoundsMarginRatio = 1e-3;
 constexpr double kCapMarginRatio = 0.1; // 截面矩形四周留的边占模型包围盒对角线的比例
 constexpr double kScissorMargin = 2.0; // 像素
 
+const QString kPartVertexShader = QStringLiteral(":/shaders/model.vert.qsb");
+const QString kModelFragmentShader = QStringLiteral(":/shaders/model.frag.qsb");
+
 const QColor kTransparent(0, 0, 0, 0); // 背景由界面画在视图下面
 
 QShader LoadShader(const QString& name)
 {
     QFile file(name);
     return file.open(QIODevice::ReadOnly) ? QShader::fromSerialized(file.readAll()) : QShader();
+}
+
+// PartBuffers::vertices 的布局
+QRhiVertexInputLayout PartVertexLayout()
+{
+    QRhiVertexInputLayout layout;
+    layout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}, {sizeof(ColorBytes)}});
+    layout.setAttributes({
+        {0, 0, QRhiVertexInputAttribute::Float3, 0},
+        {1, 1, QRhiVertexInputAttribute::Float3, 0},
+        {2, 2, QRhiVertexInputAttribute::UNormByte4, 0},
+    });
+    return layout;
 }
 
 // 没有高亮的
@@ -165,6 +181,7 @@ void ModelRenderer::synchronize(QQuickRhiItem* item)
         m_isMeasuring = viewport->isMeasuring();
         m_instancesNeedWrite = true;
     }
+    m_occludedHighlightOpacity = float(viewport->occludedHighlightOpacity());
     std::vector<FaceHighlight> faceHighlights = viewport->faceHighlights();
     if (m_faceHighlights != faceHighlights) {
         m_faceHighlights = std::move(faceHighlights);
@@ -222,12 +239,17 @@ void ModelRenderer::render(QRhiCommandBuffer* cb)
             writeCapRectangle(updates);
         }
     }
+    const bool hasOccludedHighlights =
+        !m_parts.empty() && needsOccludedHighlights() && createOccludedHighlightPipelines();
 
     cb->beginPass(renderTarget(), kTransparent, {1.0f, 0}, updates);
     if (!m_parts.empty()) {
         drawSurfaces(cb);
         if (hasCaps) {
             drawCaps(cb);
+        }
+        if (hasOccludedHighlights) {
+            drawOccludedHighlights(cb, hasCaps);
         }
         if (!m_faceHighlights.empty()) {
             drawFaceHighlights(cb);
@@ -337,23 +359,16 @@ bool ModelRenderer::uploadModel(QRhiResourceUpdateBatch* updates)
 
 bool ModelRenderer::createPipelines()
 {
-    QRhiVertexInputLayout partLayout;
-    partLayout.setBindings({{3 * sizeof(float)}, {3 * sizeof(float)}, {sizeof(ColorBytes)}});
-    partLayout.setAttributes({
-        {0, 0, QRhiVertexInputAttribute::Float3, 0},
-        {1, 1, QRhiVertexInputAttribute::Float3, 0},
-        {2, 2, QRhiVertexInputAttribute::UNormByte4, 0},
-    });
+    const QRhiVertexInputLayout partLayout = PartVertexLayout();
     QRhiVertexInputLayout rectangleLayout;
     rectangleLayout.setBindings({{3 * sizeof(float)}});
     rectangleLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0}});
-    const QString partShader = QStringLiteral(":/shaders/model.vert.qsb");
 
-    m_surfacePipeline = createPipeline(partShader, partLayout);
+    m_surfacePipeline = createPipeline(kPartVertexShader, kModelFragmentShader, partLayout);
     m_surfacePipeline->setDepthTest(true);
     m_surfacePipeline->setDepthWrite(true);
 
-    m_parityPipeline = createPipeline(partShader, partLayout);
+    m_parityPipeline = createPipeline(kPartVertexShader, kModelFragmentShader, partLayout);
     QRhiGraphicsPipeline::TargetBlend noColor;
     noColor.colorWrite = {};
     m_parityPipeline->setTargetBlends({noColor});
@@ -364,7 +379,8 @@ bool ModelRenderer::createPipelines()
     m_parityPipeline->setStencilFront(invert);
     m_parityPipeline->setStencilBack(invert);
 
-    m_capPipeline = createPipeline(QStringLiteral(":/shaders/cap.vert.qsb"), rectangleLayout);
+    m_capPipeline =
+        createPipeline(QStringLiteral(":/shaders/cap.vert.qsb"), kModelFragmentShader, rectangleLayout);
     m_capPipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
     m_capPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef | QRhiGraphicsPipeline::UsesScissor);
     m_capPipeline->setDepthTest(true);
@@ -380,7 +396,7 @@ bool ModelRenderer::createPipelines()
     m_capPipeline->setStencilBack(nonZero);
 
     // 与画表面时着色器和矩阵都相同，算出的深度也就相同：恰好落在看得见的表面上，不会闪烁
-    m_highlightPipeline = createPipeline(partShader, partLayout);
+    m_highlightPipeline = createPipeline(kPartVertexShader, kModelFragmentShader, partLayout);
     m_highlightPipeline->setDepthTest(true);
     m_highlightPipeline->setDepthWrite(false);
     m_highlightPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
@@ -394,13 +410,93 @@ bool ModelRenderer::createPipelines()
     return true;
 }
 
+bool ModelRenderer::createOccludedHighlightPipelines()
+{
+    if (m_occludedMarkPipeline || m_occludedPipelinesFailed) {
+        return !m_occludedPipelinesFailed;
+    }
+    const QRhiVertexInputLayout layout = PartVertexLayout();
+
+    // 深度的比较方式和理由同 m_highlightPipeline
+    m_occludedMarkPipeline = createPipeline(kPartVertexShader, kModelFragmentShader, layout);
+    m_occludedMarkPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef);
+    QRhiGraphicsPipeline::TargetBlend noColor;
+    noColor.colorWrite = {};
+    m_occludedMarkPipeline->setTargetBlends({noColor});
+    m_occludedMarkPipeline->setDepthTest(true);
+    m_occludedMarkPipeline->setDepthWrite(false);
+    m_occludedMarkPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+    QRhiGraphicsPipeline::StencilOpState mark;
+    mark.compareOp = QRhiGraphicsPipeline::Always;
+    mark.passOp = QRhiGraphicsPipeline::Replace;
+    m_occludedMarkPipeline->setStencilTest(true);
+    m_occludedMarkPipeline->setStencilFront(mark);
+    m_occludedMarkPipeline->setStencilBack(mark);
+
+    QRhiVertexInputLayout rectangleLayout;
+    rectangleLayout.setBindings({{3 * sizeof(float)}});
+    rectangleLayout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0}});
+    m_occludedCapPipeline =
+        createPipeline(QStringLiteral(":/shaders/cap.vert.qsb"), kModelFragmentShader, rectangleLayout);
+    m_occludedCapPipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    m_occludedCapPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef
+                                    | QRhiGraphicsPipeline::UsesScissor);
+    m_occludedCapPipeline->setTargetBlends({noColor});
+    // 与画截面时算出的深度相同，截面看得见的地方恰好相等
+    m_occludedCapPipeline->setDepthTest(true);
+    m_occludedCapPipeline->setDepthWrite(false);
+    m_occludedCapPipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
+    // 只看最高位：m_parityPipeline 取反之后，这个实例的截面范围内最高位是 1。
+    // 截面被别的东西挡住时再取反一次，回到原来的 0 或 1
+    QRhiGraphicsPipeline::StencilOpState markCap;
+    markCap.compareOp = QRhiGraphicsPipeline::Equal;
+    markCap.failOp = QRhiGraphicsPipeline::Keep;
+    markCap.depthFailOp = QRhiGraphicsPipeline::Invert;
+    markCap.passOp = QRhiGraphicsPipeline::Replace;
+    m_occludedCapPipeline->setStencilTest(true);
+    m_occludedCapPipeline->setStencilFront(markCap);
+    m_occludedCapPipeline->setStencilBack(markCap);
+    m_occludedCapPipeline->setStencilReadMask(0x80);
+
+    m_occludedTintPipeline =
+        createPipeline(kPartVertexShader, QStringLiteral(":/shaders/tint.frag.qsb"), layout);
+    m_occludedTintPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef
+                                     | QRhiGraphicsPipeline::UsesBlendConstants);
+    // 用 ConstantColor：Direct3D 11 没有 ConstantAlpha 这个因子
+    QRhiGraphicsPipeline::TargetBlend tint;
+    tint.enable = true;
+    tint.srcColor = QRhiGraphicsPipeline::ConstantColor;
+    tint.dstColor = QRhiGraphicsPipeline::OneMinusConstantColor;
+    tint.colorWrite = QRhiGraphicsPipeline::R | QRhiGraphicsPipeline::G | QRhiGraphicsPipeline::B;
+    m_occludedTintPipeline->setTargetBlends({tint});
+    m_occludedTintPipeline->setDepthTest(false);
+    m_occludedTintPipeline->setDepthWrite(false);
+    // 染过的像素变成非 0，前后几层重叠的地方不会越染越深。参考值是 0，所以用 Invert 而不是 Replace
+    QRhiGraphicsPipeline::StencilOpState onlyOnce;
+    onlyOnce.compareOp = QRhiGraphicsPipeline::Equal;
+    onlyOnce.passOp = QRhiGraphicsPipeline::Invert;
+    m_occludedTintPipeline->setStencilTest(true);
+    m_occludedTintPipeline->setStencilFront(onlyOnce);
+    m_occludedTintPipeline->setStencilBack(onlyOnce);
+
+    if (!m_occludedMarkPipeline->create() || !m_occludedCapPipeline->create()
+        || !m_occludedTintPipeline->create()) {
+        m_occludedMarkPipeline.reset();
+        m_occludedCapPipeline.reset();
+        m_occludedTintPipeline.reset();
+        m_occludedPipelinesFailed = true;
+    }
+    return !m_occludedPipelinesFailed;
+}
+
 std::unique_ptr<QRhiGraphicsPipeline> ModelRenderer::createPipeline(const QString& vertexShader,
+                                                                    const QString& fragmentShader,
                                                                     const QRhiVertexInputLayout& layout) const
 {
     std::unique_ptr<QRhiGraphicsPipeline> pipeline(m_rhi->newGraphicsPipeline());
     pipeline->setShaderStages({
         {QRhiShaderStage::Vertex, LoadShader(vertexShader)},
-        {QRhiShaderStage::Fragment, LoadShader(QStringLiteral(":/shaders/model.frag.qsb"))},
+        {QRhiShaderStage::Fragment, LoadShader(fragmentShader)},
     });
     pipeline->setVertexInputLayout(layout);
     pipeline->setCullMode(QRhiGraphicsPipeline::None); // 曲面片可能只有背面朝向观察者
@@ -518,6 +614,30 @@ ModelRenderer::SectionSide ModelRenderer::sectionSide(std::uint32_t instance) co
     return highest < 0.0 ? SectionSide::Removed : lowest > 0.0 ? SectionSide::Kept : SectionSide::Crossing;
 }
 
+bool ModelRenderer::isDrawn(std::uint32_t instance) const
+{
+    return !isHidden(instance) && sectionSide(instance) != SectionSide::Removed;
+}
+
+bool ModelRenderer::needsOccludedHighlights() const
+{
+    if (m_occludedHighlightOpacity <= 0.0f || m_isMeasuring || !m_display) {
+        return false;
+    }
+    // 画出来的零件全都选中，或者一个都没选中时，没有什么可透的
+    bool hasSelected = false;
+    bool hasUnselected = false;
+    for (std::uint32_t instance = 0; instance < m_instanceBounds.size(); ++instance) {
+        if (isDrawn(instance)) {
+            (m_display->flags[instance] & InstanceSelected ? hasSelected : hasUnselected) = true;
+            if (hasSelected && hasUnselected) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool ModelRenderer::isSectionFacingViewer() const
 {
     // 从切掉的一侧看过去才看得到截面。正交投影，从保留的一侧看时，截面一定被零件自己留下的表面挡住
@@ -554,7 +674,7 @@ void ModelRenderer::drawSurfaces(QRhiCommandBuffer* cb) const
         setPartInput(cb, part);
         for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
             const std::uint32_t instance = part.firstInstance + i;
-            if (isHidden(instance) || sectionSide(instance) == SectionSide::Removed) {
+            if (!isDrawn(instance)) {
                 continue;
             }
             setInstance(cb, instance);
@@ -596,6 +716,86 @@ void ModelRenderer::drawCaps(QRhiCommandBuffer* cb) const
             cb->setVertexInput(0, 1, &rectangle);
             setInstance(cb, instance);
             cb->draw(4);
+        }
+    }
+}
+
+void ModelRenderer::drawOccludedHighlights(QRhiCommandBuffer* cb, bool hasCaps) const
+{
+    const QSize size = renderTarget()->pixelSize();
+    const QRhiViewport viewport(0, 0, float(size.width()), float(size.height()));
+    // 先标记完全部选中的实例再染色：选中的零件互相遮挡时不染
+    cb->setGraphicsPipeline(m_occludedMarkPipeline.get());
+    cb->setViewport(viewport);
+    cb->setStencilRef(1);
+    drawSelectedInstances(cb);
+    if (hasCaps) {
+        markSelectedCaps(cb);
+    }
+
+    cb->setGraphicsPipeline(m_occludedTintPipeline.get());
+    cb->setViewport(viewport);
+    cb->setStencilRef(0);
+    const float opacity = m_occludedHighlightOpacity;
+    cb->setBlendConstants(QColor::fromRgbF(opacity, opacity, opacity, opacity));
+    drawSelectedInstances(cb);
+}
+
+void ModelRenderer::markSelectedCaps(QRhiCommandBuffer* cb) const
+{
+    // 挑选实例和切换管线的写法同 drawCaps
+    const QSize size = renderTarget()->pixelSize();
+    const QRhiViewport viewport(0, 0, float(size.width()), float(size.height()));
+    const QMatrix4x4 viewProjection = m_camera.projectionMatrix() * m_camera.viewMatrix();
+    const QRhiCommandBuffer::VertexInput rectangle(m_capRectangle.get(), 0);
+    for (const PartBuffers& part : m_parts) {
+        if (!part.meshIsClosed) {
+            continue;
+        }
+        for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
+            const std::uint32_t instance = part.firstInstance + i;
+            if (!(m_display->flags[instance] & InstanceSelected) || isHidden(instance)
+                || sectionSide(instance) != SectionSide::Crossing) {
+                continue;
+            }
+            const QRhiScissor scissor = screenBounds(instance, viewProjection);
+            if (scissor.scissor()[2] == 0 || scissor.scissor()[3] == 0) {
+                continue;
+            }
+            cb->setGraphicsPipeline(m_parityPipeline.get());
+            cb->setViewport(viewport);
+            setPartInput(cb, part);
+            setInstance(cb, instance);
+            cb->drawIndexed(part.indexCount);
+
+            cb->setGraphicsPipeline(m_occludedCapPipeline.get());
+            cb->setViewport(viewport);
+            cb->setScissor(scissor);
+            // 标成 0x81：后面的实例把它取反成 0x7E 时仍不是 0，最高位又是 0，不会再被改；
+            // 再取反回 0x81 时，深度相等，重写的还是 0x81
+            cb->setStencilRef(0x81);
+            cb->setVertexInput(0, 1, &rectangle);
+            setInstance(cb, instance);
+            cb->draw(4);
+        }
+    }
+}
+
+void ModelRenderer::drawSelectedInstances(QRhiCommandBuffer* cb) const
+{
+    for (const PartBuffers& part : m_parts) {
+        bool isInputSet = false;
+        for (std::uint32_t i = 0; i < part.instanceCount; ++i) {
+            const std::uint32_t instance = part.firstInstance + i;
+            if (!(m_display->flags[instance] & InstanceSelected) || !isDrawn(instance)) {
+                continue;
+            }
+            if (!isInputSet) {
+                setPartInput(cb, part);
+                isInputSet = true;
+            }
+            setInstance(cb, instance);
+            cb->drawIndexed(part.indexCount);
         }
     }
 }
@@ -652,6 +852,10 @@ void ModelRenderer::releasePipelines()
     m_parityPipeline.reset();
     m_capPipeline.reset();
     m_highlightPipeline.reset();
+    m_occludedMarkPipeline.reset();
+    m_occludedCapPipeline.reset();
+    m_occludedTintPipeline.reset();
+    m_occludedPipelinesFailed = false;
 }
 
 void ModelRenderer::releaseModelBuffers()

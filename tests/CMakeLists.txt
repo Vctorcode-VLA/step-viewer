@@ -67,6 +67,13 @@ target_link_libraries(check_touch_gesture PRIVATE tools_common)
 
 add_test(NAME touch_gesture COMMAND check_touch_gesture)
 
+# 从实例矩阵取零件坐标系，不需要 STEP 文件，也不依赖 Qt
+add_executable(check_part_axes check_part_axes.cpp ${PROJECT_SOURCE_DIR}/app/part_axes.cpp)
+target_include_directories(check_part_axes PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(check_part_axes PRIVATE tools_common)
+
+add_test(NAME part_axes COMMAND check_part_axes)
+
 # 文件库。依赖 Qt 的动态库，所以不链接带 -static 的 tools_common
 add_executable(check_file_library check_file_library.cpp)
 target_link_libraries(check_file_library PRIVATE step_library)

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QAbstractItemModel>
@@ -105,6 +106,8 @@ public:
     Q_INVOKABLE void toggleExpanded(int node); // 搜索时上级一律展开，这时忽略
     Q_INVOKABLE void select(int node, bool toggle); // toggle：按着 Ctrl
     Q_INVOKABLE void clearSelection();
+    // 展开它的各级上级，并请求滚动到它；搜索时不动展开状态，它不在搜索结果里就不滚动
+    Q_INVOKABLE void reveal(int node);
     Q_INVOKABLE bool isSelected(int node) const { return m_state.isSelected(node); } // 自己或某一级上级在选中集合里
     Q_INVOKABLE void setHidden(int node, bool hidden);
     Q_INVOKABLE void setSelectionHidden(bool hidden);
@@ -118,6 +121,12 @@ public:
     std::shared_ptr<const InstanceDisplay> display() const { return m_display; } // 没有模型时为空
     int nodeForInstance(std::size_t part, std::size_t instance) const;
     QString instanceLabel(std::size_t part, std::size_t instance) const; // 与树上那一行相同，例如“名称<2>”
+    struct InstanceIndex {
+        std::size_t part = 0;
+        std::size_t instance = 0;
+    };
+    // 选中集合里恰好只有一个节点、它是零件实例且没有隐藏时返回它，否则为空
+    std::optional<InstanceIndex> onlySelectedInstance() const;
     // 在模型上点选：另外展开它的各级上级，并请求滚动到它
     void selectInstance(std::size_t part, std::size_t instance, bool toggle);
     void setInstanceHidden(std::size_t part, std::size_t instance, bool hidden);
@@ -128,7 +137,8 @@ signals:
     void searchTextChanged();
     void stateChanged();
     void displayChanged();
-    void revealRequested(int row); // 要树滚动到这一行
+    // 要树滚动到这一行。selected 为 false：这一下之后它不在选中集合里，例如按着 Ctrl（手机上是长按）把它取消掉
+    void revealRequested(int row, bool selected);
 
 private:
     void reset();        // 模型换了或关了
@@ -136,6 +146,7 @@ private:
     void refreshSwatches();
     void refreshRows();
     int rowOf(int node) const; // 不可见时为 -1
+    bool expandParents(int node); // 没有在搜索时才展开。返回 true 表示展开状态变了，之后要 refreshRows()
 
     QPointer<StepDocument> m_document;
     bool m_useFileColors = true;

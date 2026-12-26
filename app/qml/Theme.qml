@@ -47,6 +47,8 @@ QtObject {
         return dark ? preset.dark : preset.light
     }
     readonly property color accentTreeSelected: Qt.alpha(accent, 0.13)
+    // 装配树选中的行。电脑上加深，左边另有一条强调色；手机上保持原样
+    readonly property color assemblyRowSelected: phone ? accentTreeSelected : Qt.alpha(accent, 0.22)
     readonly property color accentMatch: Qt.alpha(accent, 0.26) // 搜索匹配的字的底色
     readonly property color chipBorder: Qt.alpha(text, 0.25)
     readonly property color accentRowSelected: Qt.alpha(accent, 0.11)
@@ -278,6 +280,7 @@ QtObject {
     readonly property int assemblyPanelWidth: 280
     readonly property int assemblyRowHeight: phone ? 48 : 28
     readonly property int assemblyIndent: 16
+    readonly property int assemblyRowSelectedBarWidth: phone ? 0 : 3 // 选中行左边的色条，0 表示没有
     readonly property int assemblyIconSize: phone ? 18 : 16
     readonly property int chipSize: phone ? 14 : 12
     readonly property int chipRadius: 3
@@ -335,6 +338,20 @@ QtObject {
     readonly property int badgeSize: 18
     readonly property int valueLabelHeight: 20
     readonly property int valueLabelPadding: 6
+
+    // ------------------------------------------------------------ 选中零件在视图里的显示（只用于电脑）
+    readonly property real occludedHighlightOpacity: 0.28 // 被别的零件挡住的部分透出的强调色
+    readonly property int axesLength: 56 // 轴与屏幕平行时从原点到箭头尖的长度
+    readonly property real axesLineWidth: 2
+    readonly property real axesLineHaloWidth: 5 // 垫在线下面的底色描边
+    readonly property int axesArrowLength: 11
+    readonly property int axesArrowWidth: 8
+    readonly property real axesArrowHaloWidth: 3
+    readonly property real axesHaloOpacity: 0.85
+    readonly property int axesFontSize: 12
+    readonly property int axesLetterGap: 10 // 箭头尖到字母中心
+    readonly property int axesOriginRadius: 3
+    readonly property real axesOriginBorder: 1.5
 
     readonly property int hudTop: 14
     readonly property int loadingWidth: 440

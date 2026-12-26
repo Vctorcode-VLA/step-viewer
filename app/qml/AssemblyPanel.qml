@@ -144,9 +144,12 @@ Rectangle {
 
     Connections {
         target: root.assembly
-        function onRevealRequested(row) {
+        function onRevealRequested(row, selected) {
+            if (!selected)
+                return // 按着 Ctrl 取消掉的，列表不动
             list.forceLayout() // 刚展开的行要先排好
-            list.positionViewAtIndex(row, ListView.Contain)
+            list.positionViewAtIndex(row, ListView.Center) // 靠近开头或末尾时停在边界
+            list.contentY = Math.round(list.contentY) // 列表的高是奇数时，居中会停在半个像素上，字发虚
         }
     }
 }

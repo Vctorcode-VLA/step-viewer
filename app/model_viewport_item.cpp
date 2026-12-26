@@ -86,6 +86,8 @@ ModelViewportItem::ModelViewportItem(QQuickItem* parent) : QQuickRhiItem(parent)
     m_longPressTimer.setSingleShot(true);
     connect(&m_longPressTimer, &QTimer::timeout, this, &ModelViewportItem::selectByLongPress);
     connect(this, &ModelViewportItem::sectionChanged, this, &ModelViewportItem::scheduleHoverUpdate);
+    // 换模型时 showDocumentModel() 也发 sectionChanged
+    connect(this, &ModelViewportItem::sectionChanged, this, &ModelViewportItem::updateSelectionAxes);
 }
 
 void ModelViewportItem::setDocument(StepDocument* document)
@@ -116,8 +118,11 @@ void ModelViewportItem::setAssembly(AssemblyTree* assembly)
     if (m_assembly) {
         connect(m_assembly, &AssemblyTree::displayChanged, this, &ModelViewportItem::update);
         connect(m_assembly, &AssemblyTree::displayChanged, this, &ModelViewportItem::scheduleHoverUpdate);
+        // 不能只听 displayChanged：先选零件、再选只含它一个零件的子装配时，实例的标志不变，坐标系却应当消失
+        connect(m_assembly, &AssemblyTree::stateChanged, this, &ModelViewportItem::updateSelectionAxes);
     }
     update();
+    updateSelectionAxes();
     emit assemblyChanged();
 }
 
@@ -145,6 +150,16 @@ void ModelViewportItem::setHighlightColor(const QColor& color)
         m_highlightColor = color;
         update();
         emit highlightColorChanged();
+    }
+}
+
+void ModelViewportItem::setOccludedHighlightOpacity(qreal opacity)
+{
+    opacity = qBound(0.0, opacity, 1.0);
+    if (m_occludedHighlightOpacity != opacity) {
+        m_occludedHighlightOpacity = opacity;
+        update();
+        emit occludedHighlightOpacityChanged();
     }
 }
 
@@ -386,7 +401,64 @@ void ModelViewportItem::showCamera()
     if (m_measure) {
         m_measure->setView(m_model, m_camera, m_sceneOrigin);
     }
+    if (m_selectionAxes) {
+        projectSelectionAxes();
+    }
     scheduleHoverUpdate();
+}
+
+void ModelViewportItem::updateSelectionAxes()
+{
+    const bool hadAxes = m_selectionAxes.has_value();
+    m_selectionAxes.reset();
+    const std::shared_ptr<const InstanceDisplay> display = instanceDisplay();
+    // 换模型时装配树可能还没跟上，这时它的序号不能用来取 m_model
+    if (m_model && display && display->model == m_model) {
+        if (const auto selected = m_assembly->onlySelectedInstance()) {
+            const ModelPart& part = m_model->parts[selected->part];
+            const std::array<double, 12>& m = part.instances[selected->instance];
+            bool isCutAway = false;
+            if (const std::optional<ClipPlane> clip = sectionPlane()) {
+                isCutAway = true; // 包围盒的 8 个角点全在切掉的一侧
+                for (int corner = 0; corner < 8 && isCutAway; ++corner) {
+                    const double x = part.bbox[corner & 1 ? 3 : 0];
+                    const double y = part.bbox[corner & 2 ? 4 : 1];
+                    const double z = part.bbox[corner & 4 ? 5 : 2];
+                    double side = clip->offset;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        const double* row = &m[axis * 4];
+                        side += clip->normal[axis] * (row[0] * x + row[1] * y + row[2] * z + row[3]);
+                    }
+                    isCutAway = side < 0.0;
+                }
+            }
+            if (!isCutAway) {
+                m_selectionAxes = PartAxesOf(m);
+            }
+        }
+    }
+    if (m_selectionAxes) {
+        projectSelectionAxes();
+    } else if (hadAxes) {
+        emit selectionAxesChanged();
+    }
+}
+
+void ModelViewportItem::projectSelectionAxes()
+{
+    const std::array<double, 3>& origin = m_selectionAxes->origin;
+    m_selectionAxesOrigin = m_camera.project(QVector3D(float(origin[0] - m_sceneOrigin[0]),
+                                                       float(origin[1] - m_sceneOrigin[1]),
+                                                       float(origin[2] - m_sceneOrigin[2])));
+    // 方向直接旋转到观察坐标系，不用两点投影相减：放得很大时 float 会抖
+    const QMatrix4x4 view = m_camera.viewMatrix();
+    for (int i = 0; i < 3; ++i) {
+        const std::array<double, 3>& direction = m_selectionAxes->directions[i];
+        const QVector3D inView = view.mapVector(
+            QVector3D(float(direction[0]), float(direction[1]), float(direction[2])));
+        m_selectionAxesDirections[i] = QVector3D(inView.x(), -inView.y(), inView.z());
+    }
+    emit selectionAxesChanged();
 }
 
 void ModelViewportItem::scheduleHoverUpdate()
