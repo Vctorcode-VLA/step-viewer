@@ -65,6 +65,10 @@ QString QuantityName(Quantity quantity)
         return QStringLiteral("中心距");
     case Quantity::NearestDistance:
         return QStringLiteral("最近距离");
+    case Quantity::MinimumDistance:
+        return QStringLiteral("最小距离");
+    case Quantity::MaximumDistance:
+        return QStringLiteral("最大距离");
     case Quantity::DeltaX:
         return QStringLiteral("ΔX");
     case Quantity::DeltaY:
@@ -424,6 +428,35 @@ MeasureTool::SourceKind MeasureTool::sourceKind() const
     return isApproximate ? Approximate : ExactGeometry;
 }
 
+void MeasureTool::setDistanceMode(DistanceChoice choice)
+{
+    const DistanceMode mode = DistanceMode(choice);
+    if (m_distanceMode != mode) {
+        m_distanceMode = mode;
+        emit distanceModeChanged();
+        refreshMeasurement();
+    }
+}
+
+QString MeasureTool::distanceNote() const
+{
+    // 可以三选一而没有端点，只有一种情况：延伸后的直线、轴线或平面穿过圆、圆弧
+    if (m_distanceMode != DistanceMode::Minimum || !m_measurement.hasDistanceModes || m_measurement.span) {
+        return {};
+    }
+    const std::vector<TargetInfo>& targets = m_measurement.targets;
+    const bool isFirstRound =
+        targets[0].kind == TargetKind::CircleEdge || targets[0].kind == TargetKind::ArcEdge;
+    const TargetKind round = targets[isFirstRound ? 0 : 1].kind;
+    const TargetKind other = targets[isFirstRound ? 1 : 0].kind;
+    const QString basisName = other == TargetKind::LineEdge    ? QStringLiteral("直线")
+                              : other == TargetKind::PlaneFace ? QStringLiteral("平面")
+                                                               : QStringLiteral("轴线");
+    const QString roundName =
+        round == TargetKind::ArcEdge ? QStringLiteral("这段圆弧") : QStringLiteral("这个圆");
+    return QStringLiteral("延伸后的%1穿过%2，没有最小距离。").arg(basisName, roundName);
+}
+
 void MeasureTool::setView(const std::shared_ptr<const LoadedModel>& model, const ViewportCamera& camera,
                           const std::array<double, 3>& sceneOrigin)
 {
@@ -526,7 +559,7 @@ bool MeasureTool::isPicked(const EntityRef& entity) const
 
 void MeasureTool::refreshMeasurement()
 {
-    m_measurement = m_picks.empty() ? Measurement() : Measure(*m_model, m_picks);
+    m_measurement = m_picks.empty() ? Measurement() : Measure(*m_model, m_picks, m_distanceMode);
 
     const std::shared_ptr<const InstanceDisplay> display = m_assembly ? m_assembly->display() : nullptr;
     const bool hasNames = display && display->model == m_model;
@@ -666,8 +699,19 @@ void MeasureTool::refreshMarks()
         const std::vector<MeasuredValue>& values = m_measurement.values;
         const std::array<double, 3>& from = (*m_measurement.span)[0];
         const std::array<double, 3>& to = (*m_measurement.span)[1];
-        appendLine(FirstExtensionSlot, ExtensionLine, targets[0].anchor, from);
-        appendLine(FirstExtensionSlot + 1, ExtensionLine, targets[1].anchor, to);
+        // 最小、最大距离时，端点在圆周上的一侧不画延伸线：从圆心、轴线画过去只是一条多余的半径。
+        // 圆柱面只有两个都是圆柱面时端点才在圆周上，与圆边配对时它是一条轴线
+        const bool isExtreme = values.front().quantity == Quantity::MinimumDistance
+                               || values.front().quantity == Quantity::MaximumDistance;
+        const bool areCylinders = targets[0].kind == TargetKind::CylinderFace
+                                  && targets[1].kind == TargetKind::CylinderFace;
+        for (int i = 0; i < 2; ++i) {
+            const bool isOnRound = targets[i].kind == TargetKind::CircleEdge
+                                   || targets[i].kind == TargetKind::ArcEdge || areCylinders;
+            if (!isExtreme || !isOnRound) {
+                appendLine(FirstExtensionSlot + i, ExtensionLine, targets[i].anchor, (*m_measurement.span)[i]);
+            }
+        }
 
         std::array<bool, 3> isShown;
         for (int axis = 0; axis < 3; ++axis) {

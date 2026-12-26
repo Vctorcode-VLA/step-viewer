@@ -28,10 +28,10 @@ add_test(NAME assembly_nodes_follow_removed_parts COMMAND check_model_loading no
 add_test(NAME model_loader_resolves_colors
     COMMAND check_model_loading colors ${CMAKE_CURRENT_BINARY_DIR}/colored_assembly.step)
 
-# 测量用的几何参数：小样例和现造的圆锥、球、圆环
+# 测量用的几何参数：小样例和现造的圆锥、球、圆环、带圆弧边的面
 add_executable(check_part_geometry check_part_geometry.cpp)
 target_link_libraries(check_part_geometry PRIVATE
-    step_core tools_common TKPrim TKBRep TKG3d TKG2d TKMath TKernel)
+    step_core tools_common TKPrim TKTopAlgo TKGeomAlgo TKGeomBase TKBRep TKG3d TKG2d TKMath TKernel)
 
 add_test(NAME part_geometry_extraction COMMAND check_part_geometry ${small_assembly})
 

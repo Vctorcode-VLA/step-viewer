@@ -23,6 +23,7 @@ enum class TargetKind {
 
 enum class Quantity {
     Distance, CenterDistance, NearestDistance, // 两个对象之间
+    MinimumDistance, MaximumDistance,          // 两个对象之间，按 DistanceMode 选的
     DeltaX, DeltaY, DeltaZ,
     Angle,
     Diameter, Radius, ConeAngle, RingDiameter, TubeDiameter, // 一个对象自己的
@@ -30,6 +31,10 @@ enum class Quantity {
     CenterX, CenterY, CenterZ, // 圆心
     X, Y, Z                    // 顶点
 };
+
+// 圆、圆弧和平行的圆柱面之间量哪一种距离：中心（轴线）之间，或者圆周上最近、最远的两点之间。
+// 圆弧只算实际的那一段；直线、轴线和平面按无限延伸算
+enum class DistanceMode { Center, Minimum, Maximum };
 
 struct MeasuredValue {
     Quantity quantity = Quantity::Distance;
@@ -59,10 +64,17 @@ struct Measurement {
     // 夹角小于 0.005 度算平行；直线与平面、平面与平面不平行时没有距离，有自由曲面或自由曲线时没有夹角
     std::vector<MeasuredValue> values;
     // 有距离时：实现这个距离的两个点，世界坐标，第一个在对象 1 的基准上，第二个在对象 2 的基准上。
-    // 距离就是这两点的间距，ΔX、ΔY、ΔZ 是它们的坐标差，尺寸线画在它们之间
+    // 距离就是这两点的间距，ΔX、ΔY、ΔZ 是它们的坐标差，尺寸线画在它们之间。
+    // 最小、最大距离时，圆、圆弧、圆柱面一侧的点在圆周、圆柱面上；多组点距离相同时取靠近命中点的一组
     std::optional<std::array<std::array<double, 3>, 2>> span;
+    // 这一对对象可以在中心、最小、最大距离之间切换：有圆边或圆弧边，且另一个有解析基准；
+    // 或者是两个轴线平行的圆柱面。圆弧的端点缺失或不在圆上时不可以
+    bool hasDistanceModes = false;
 };
 
 // targets 是一个或两个对象，里面的序号必须在 model 的范围内（由调用者保证：它们来自 PickEntity）。
 // 对象个数不对、序号越界时返回空的 Measurement。
-Measurement Measure(const LoadedModel& model, const std::vector<MeasureTarget>& targets);
+// 这一对对象没有三种距离可选时忽略 mode，按 Center 算。延伸后的直线或平面穿过（或相切于）圆、圆弧时，
+// Minimum 没有距离，其余各项照旧。
+Measurement Measure(const LoadedModel& model, const std::vector<MeasureTarget>& targets,
+                    DistanceMode mode = DistanceMode::Center);

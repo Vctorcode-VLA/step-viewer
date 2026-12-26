@@ -64,6 +64,35 @@ Rectangle {
             visible: results.count > 0
         }
 
+        // 圆、圆弧和平行的圆柱面之间量哪一种距离。SegmentedControl 的 value 是字符串
+        SegmentedControl {
+            visible: root.measure.hasDistanceModes
+            width: parent.width
+            fillWidth: true
+            options: [
+                { value: String(MeasureTool.CenterDistance), label: "中心距离" },
+                { value: String(MeasureTool.MinimumDistance), label: "最小距离" },
+                { value: String(MeasureTool.MaximumDistance), label: "最大距离" }
+            ]
+            value: String(root.measure.distanceMode)
+            onPicked: value => root.measure.distanceMode = Number(value)
+        }
+        Item {
+            visible: root.measure.hasDistanceModes
+            width: parent.width
+            height: Theme.space4
+        }
+        AppText {
+            visible: root.measure.distanceNote !== ""
+            width: parent.width
+            text: root.measure.distanceNote
+            wrapMode: Text.Wrap
+            lineHeightMode: Text.FixedHeight
+            lineHeight: Theme.hintLine
+            color: Theme.text3
+            font.pixelSize: Theme.fontSmall
+        }
+
         Repeater {
             id: results
             model: root.measure.results

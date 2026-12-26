@@ -34,9 +34,11 @@ constexpr std::int32_t kNoVertex = -1;
 // 一条边。
 //   Line：origin 是直线上一点，axis 是方向，length 是这条边的长度，radius 为 0
 //   Circle：origin 是圆心，axis 是圆所在平面的法向，radius 是半径，length 是这条边的弧长
-//           （整圆时是周长；是不是整圆看 length 与周长是否相等）
+//           （整圆时是周长；是不是整圆看 length 与周长是否相等）。
+//           圆弧从 startVertex 起，绕 axis 按右手方向转 length ÷ radius（弧度）到 endVertex；
+//           边在面的环里反向使用时也是这样
 //   Other：都是 0（长度在测量时按折线算，是近似值）
-// axis 是单位向量，没有用到时为 0。测量只用这里的参数，不依赖两个端点（端点可能没有）。
+// axis 是单位向量，没有用到时为 0。端点可能没有，测量时只有圆弧的最小、最大距离用到它们。
 struct EdgeGeometry {
     CurveKind kind = CurveKind::Other;
     std::int32_t startVertex = kNoVertex; // PartGeometry::vertices 的序号；没有时为 kNoVertex

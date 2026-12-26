@@ -130,6 +130,10 @@ class MeasureTool : public QObject {
     Q_PROPERTY(QAbstractItemModel* results READ results CONSTANT) // MeasureResultRow，可能没有行
     Q_PROPERTY(SourceKind sourceKind READ sourceKind NOTIFY measurementChanged)
     Q_PROPERTY(int pickCount READ pickCount NOTIFY measurementChanged) // 所选个数，0 到 2，决定提示文字
+    // 量哪一种距离。选过之后到应用关闭前一直保持（换对象、退出测量、换文件都不复位），不写进设置
+    Q_PROPERTY(DistanceChoice distanceMode READ distanceMode WRITE setDistanceMode NOTIFY distanceModeChanged)
+    Q_PROPERTY(bool hasDistanceModes READ hasDistanceModes NOTIFY measurementChanged) // 当前所选可以三选一
+    Q_PROPERTY(QString distanceNote READ distanceNote NOTIFY measurementChanged) // 没有最小距离时的说明，否则为空
     // 视图上的标记，坐标以视图左上角为原点，相机变化时原位更新
     Q_PROPERTY(QAbstractItemModel* strokes READ strokes CONSTANT) // MeasureStroke
     Q_PROPERTY(QAbstractItemModel* dots READ dots CONSTANT)       // MeasureDot
@@ -142,6 +146,13 @@ public:
         Approximate,   // 有任何一项是近似值
     };
     Q_ENUM(SourceKind)
+    // 与内核的 DistanceMode 一一对应
+    enum DistanceChoice {
+        CenterDistance = int(DistanceMode::Center),
+        MinimumDistance = int(DistanceMode::Minimum),
+        MaximumDistance = int(DistanceMode::Maximum),
+    };
+    Q_ENUM(DistanceChoice)
     enum Direction { NoDirection, DirectionX, DirectionY, DirectionZ };
     Q_ENUM(Direction)
     enum StrokeKind {
@@ -177,6 +188,10 @@ public:
     QAbstractItemModel* results() { return &m_resultRows; }
     SourceKind sourceKind() const;
     int pickCount() const { return int(m_picks.size()); }
+    DistanceChoice distanceMode() const { return DistanceChoice(m_distanceMode); }
+    void setDistanceMode(DistanceChoice choice);
+    bool hasDistanceModes() const { return m_measurement.hasDistanceModes; }
+    QString distanceNote() const;
     QAbstractItemModel* strokes() { return &m_strokes; }
     QAbstractItemModel* dots() { return &m_dots; }
     QAbstractItemModel* labels() { return &m_labels; }
@@ -197,6 +212,7 @@ signals:
     void assemblyChanged();
     void activeChanged();
     void measurementChanged();    // 所选对象和结果
+    void distanceModeChanged();
     void faceHighlightsChanged(); // 悬停的面、所选的面，变了才发
 
 private:
@@ -220,6 +236,7 @@ private:
     std::vector<MeasureTarget> m_picks; // 最多两个
     std::optional<EntityHit> m_hover;
     Measurement m_measurement; // m_picks 的结果；算不出来时 targets 为空
+    DistanceMode m_distanceMode = DistanceMode::Center; // clear() 和换模型都不复位
     std::vector<FaceHighlight> m_faceHighlights;
 
     RecordListModel<MeasurePickRow> m_pickRows;

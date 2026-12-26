@@ -643,9 +643,396 @@ void MeasureBases(const Target& first,
     }
 }
 
+// 世界坐标里的圆或圆弧：angle 从 0 到 sweep，点是 center + cos(angle) * u + sin(angle) * v。
+// u、v 互相垂直，长度都是半径
+struct Round {
+    Vector center = {};
+    Vector u = {};
+    Vector v = {};
+    double radius = 0.0;
+    double sweep = 2.0 * kPi;
+
+    bool isFull() const { return sweep >= 2.0 * kPi; }
+    Vector at(double angle) const
+    {
+        return Add(center, Add(Scaled(u, std::cos(angle)), Scaled(v, std::sin(angle))));
+    }
+    Vector tangent(double angle) const
+    {
+        return Add(Scaled(u, -std::sin(angle)), Scaled(v, std::cos(angle)));
+    }
+    // point 投影到圆所在的平面后的方位，0 到 2π
+    double angleOf(const Vector& point) const
+    {
+        const Vector offset = Subtract(point, center);
+        const double angle = std::atan2(Dot(offset, v), Dot(offset, u));
+        return angle < 0.0 ? angle + 2.0 * kPi : angle;
+    }
+};
+
+// 垂直于 axis 的任意一个单位向量
+Vector AnyPerpendicular(const Vector& axis)
+{
+    const Vector helper = std::abs(axis[0]) < 0.6 ? Vector{1, 0, 0} : Vector{0, 1, 0};
+    const Vector normal = Cross(axis, helper);
+    return Scaled(normal, 1.0 / Length(normal));
+}
+
+// 圆弧的折线是不是在约定的反方向上。arc 和折线都在零件坐标系里。
+// 没有折线，或两个方向都说得通（接近整圆）时按约定
+bool IsArcReversed(const ModelPart& part, const EdgeGeometry& edge, const Round& arc)
+{
+    const std::vector<std::uint32_t>& indices = part.geometry.edgePoints;
+    const std::uint64_t end = std::uint64_t{edge.firstPoint} + edge.pointCount;
+    if (end > indices.size()) {
+        return false;
+    }
+    // 折线超出两种范围的最大角度
+    double forwardExcess = 0.0;
+    double reversedExcess = 0.0;
+    const auto excess = [&arc](double angle) {
+        return angle <= arc.sweep ? 0.0 : std::min(angle - arc.sweep, 2.0 * kPi - angle);
+    };
+    for (std::size_t i = edge.firstPoint; i < end; ++i) {
+        if (indices[i] >= part.mesh.positions.size() / 3) {
+            return false;
+        }
+        const float* p = &part.mesh.positions[std::size_t{3} * indices[i]];
+        const double angle = arc.angleOf({p[0], p[1], p[2]});
+        forwardExcess = std::max(forwardExcess, excess(angle));
+        reversedExcess = std::max(reversedExcess, excess(2.0 * kPi - angle));
+    }
+    const double tolerance = 0.01 * arc.sweep; // 留给网格的 float 坐标和端点的容差
+    return forwardExcess > tolerance && reversedExcess <= tolerance;
+}
+
+// 圆边、圆弧边在世界坐标里的圆或圆弧。圆弧的端点缺失或不在圆上时返回空
+std::optional<Round> EdgeRound(const Target& target)
+{
+    const EdgeGeometry& edge = EdgeOf(target);
+    if (!(edge.radius > 0.0) || !(edge.length > 0.0)) {
+        return std::nullopt;
+    }
+    // 先在零件坐标系里定下弧的范围再变换：实例矩阵带镜像时，在世界坐标里用轴线定转向会反
+    Round round;
+    round.center = edge.origin;
+    round.radius = edge.radius;
+    Vector toStart = AnyPerpendicular(edge.axis);
+    if (target.info.kind == TargetKind::ArcEdge) {
+        const auto& vertices = target.part->geometry.vertices;
+        const auto isMissing = [&vertices](std::int32_t vertex) {
+            return vertex < 0 || static_cast<std::size_t>(vertex) >= vertices.size();
+        };
+        if (isMissing(edge.startVertex) || isMissing(edge.endVertex)) {
+            return std::nullopt;
+        }
+        const Vector offset = Subtract(vertices[edge.startVertex], edge.origin);
+        const double height = Dot(offset, edge.axis);
+        const Vector inPlane = Subtract(offset, Scaled(edge.axis, height));
+        const double tolerance = 0.01 * edge.radius;
+        if (!(std::abs(height) <= tolerance)
+            || !(std::abs(Length(inPlane) - edge.radius) <= tolerance)) {
+            return std::nullopt;
+        }
+        toStart = Scaled(inPlane, 1.0 / Length(inPlane));
+        round.sweep = std::min(edge.length / edge.radius, 2.0 * kPi);
+    }
+    round.u = Scaled(toStart, edge.radius);
+    round.v = Cross(edge.axis, round.u);
+    if (target.info.kind == TargetKind::ArcEdge && IsArcReversed(*target.part, edge, round)) {
+        round.v = Scaled(round.v, -1.0);
+    }
+    round.center = target.info.anchor;
+    round.u = TransformDirection(*target.matrix, round.u);
+    round.v = TransformDirection(*target.matrix, round.v);
+    round.radius *= target.scale;
+    return round;
+}
+
+// 圆柱面过轴线上一点 center 的截面圆
+Round CylinderSection(const Target& target, const Vector& center)
+{
+    Round round;
+    round.center = center;
+    round.radius = target.scale * FaceOf(target).radius;
+    round.u = Scaled(AnyPerpendicular(target.direction), round.radius);
+    round.v = Cross(target.direction, round.u);
+    return round;
+}
+
+// 求最小、最大距离时的一侧：圆（圆弧、圆柱面的截面），没有 round 时是对象的基准
+struct DistanceSide {
+    const Target* target = nullptr;
+    std::optional<Round> round;
+    Vector picked = {}; // 命中点
+};
+
+// 补全的整圆上离 point 最近（或最远）的点的角度，0 到 2π
+double ExtremeAngle(const Vector& point, const Round& round, bool isMaximum)
+{
+    const double angle = round.angleOf(point);
+    return !isMaximum ? angle : angle < kPi ? angle + kPi : angle - kPi;
+}
+
+// 圆或圆弧上离 point 最近（或最远）的点。圆周上的点离它的远近只取决于与它方位的夹角
+Vector ExtremeOnRound(const Vector& point, const Round& round, const Vector& picked, bool isMaximum)
+{
+    constexpr double kOnAxis = 1e-9;    // 毫米
+    constexpr double kSameAngle = 1e-9; // 弧度
+    const Vector offset = Subtract(point, round.center);
+    const bool isOnAxis = std::hypot(Dot(offset, round.u), Dot(offset, round.v)) <= kOnAxis * round.radius;
+    // 在圆的轴线上时离圆周处处一样远
+    const double angle = isOnAxis ? round.angleOf(picked) : ExtremeAngle(point, round, isMaximum);
+    if (angle <= round.sweep) {
+        return round.at(angle);
+    }
+    const Vector start = round.at(0.0);
+    const Vector end = round.at(round.sweep);
+    const double preference = (2.0 * kPi - angle) - (angle - round.sweep);
+    if (std::abs(preference) > kSameAngle) {
+        return preference < 0.0 ? start : end;
+    }
+    return Length(Subtract(start, picked)) <= Length(Subtract(end, picked)) ? start : end;
+}
+
+// 圆或圆弧 first 与 second 之间最近（或最远）的两个点，先 first 后 second。
+// 候选有三种：两侧圆弧的端点，对应点有闭式；first 上距离的导数为 0 的点，对角度取样后二分；
+// 连续一段都并列时，其中最靠近命中点的位置
+Span ExtremeSpan(const DistanceSide& first, const DistanceSide& second, bool isMaximum)
+{
+    constexpr int kIntervals = 8192;
+    constexpr int kTiedIntervals = 32;     // 连续这么多段都是最优值时，算有连续的一段点并列
+    constexpr double kTiedRun = 1e-9;      // 毫米，判定连续并列用。再大会把平缓的极值当成并列
+    constexpr double kTied = 1e-6;         // 毫米，整条都并列和几个候选并列用：文件里的坐标有舍入误差
+    constexpr double kSamePlace = 0.1;     // 毫米，离得比它近的候选算同一处，只留最优的
+    constexpr double kSmoothTurn = 0.99;   // 相邻取样点的方位夹角（约 8 度）的余弦
+    struct Sample {
+        double angle = 0.0;
+        Span points = {};
+        double cost = 0.0;  // 越小越好：距离，求最大时取相反数
+        double slope = 0.0; // 与 cost 对角度的导数同号，second 是圆弧时按补全的整圆算
+        std::array<double, 2> aside = {}; // second 是圆时，first 上的点偏离它的轴线多少，在圆的平面里
+    };
+    const Round& round = *first.round;
+    const double sign = isMaximum ? -1.0 : 1.0;
+    const auto makeSample = [&](double angle, const Vector& point, const Vector& other) {
+        return Sample{angle, {point, other}, sign * Length(Subtract(point, other)), 0.0, {}};
+    };
+    const auto evaluate = [&](double angle) {
+        const Vector point = round.at(angle);
+        const Vector other = second.round
+                                 ? ExtremeOnRound(point, *second.round, second.picked, isMaximum)
+                                 : FootOnBasis(point, *second.target);
+        Sample sample = makeSample(angle, point, other);
+        // 导数按补全的整圆算：对应点在圆弧的两个端点之间切换时导数会跳变，挨着跳变处的极值找不到，
+        // 而对应点是端点的极值另有闭式。对应点已经是极值，它随角度的移动不影响一阶导数
+        Vector smoothOther = other;
+        if (second.round) {
+            smoothOther = second.round->at(ExtremeAngle(point, *second.round, isMaximum));
+            const Vector offset = Subtract(point, second.round->center);
+            sample.aside = {Dot(offset, second.round->u), Dot(offset, second.round->v)};
+        }
+        sample.slope = sign * Dot(Subtract(point, smoothOther), round.tangent(angle));
+        return sample;
+    };
+    // 与两个命中点的远近，并列时取小的
+    const auto pickedGap = [&](const Sample& sample) {
+        const Vector a = Subtract(sample.points[0], first.picked);
+        const Vector b = Subtract(sample.points[1], second.picked);
+        return Dot(a, a) + Dot(b, b);
+    };
+
+    std::vector<Sample> samples;
+    samples.reserve(kIntervals + 1);
+    for (int i = 0; i <= kIntervals; ++i) {
+        samples.push_back(evaluate(round.sweep * i / kIntervals));
+    }
+    const auto [lowest, highest] =
+        std::minmax_element(samples.begin(), samples.end(),
+                            [](const Sample& a, const Sample& b) { return a.cost < b.cost; });
+    const bool isFlat = highest->cost - lowest->cost <= kTied;
+    const double runLimit = lowest->cost + (isFlat ? kTied : kTiedRun);
+
+    std::vector<Sample> candidates;
+    if (!round.isFull()) {
+        candidates = {samples.front(), samples.back()};
+    }
+    if (second.round && !second.round->isFull()) {
+        for (const double angle : {0.0, second.round->sweep}) {
+            const Vector end = second.round->at(angle);
+            candidates.push_back(makeSample(0.0, ExtremeOnRound(end, round, first.picked, isMaximum), end));
+        }
+    }
+    // 两个角度之间导数由负变正的地方
+    const auto addMinimum = [&](const Sample& from, const Sample& to) {
+        if (from.slope > 0.0 || to.slope < 0.0) {
+            return;
+        }
+        double low = from.angle;
+        double high = to.angle;
+        Sample middle = from;
+        for (int step = 0; step < 45 && middle.slope != 0.0; ++step) {
+            middle = evaluate(0.5 * (low + high));
+            (middle.slope < 0.0 ? low : high) = middle.angle;
+        }
+        candidates.push_back(middle);
+    };
+    // first 穿过 second 的轴线时，对应点跳到圆的对面，导数也跳变。在离轴线最近处分成两半，各自找
+    const auto searchInterval = [&](const Sample& from, const Sample& to) {
+        const auto dot = [](const std::array<double, 2>& a, const std::array<double, 2>& b) {
+            return a[0] * b[0] + a[1] * b[1];
+        };
+        if (dot(from.aside, to.aside)
+            >= kSmoothTurn * std::sqrt(dot(from.aside, from.aside) * dot(to.aside, to.aside))) {
+            addMinimum(from, to);
+            return;
+        }
+        const std::array<double, 2> along = {to.aside[0] - from.aside[0], to.aside[1] - from.aside[1]};
+        Sample before = from;
+        Sample after = to;
+        for (int step = 0; step < 20; ++step) { // 再细下去方位只剩舍入误差
+            const Sample middle = evaluate(0.5 * (before.angle + after.angle));
+            (dot(middle.aside, along) < 0.0 ? before : after) = middle;
+        }
+        candidates.push_back(before);
+        candidates.push_back(after);
+        addMinimum(from, before);
+        addMinimum(after, to);
+    };
+
+    // 整圆从不并列处（处处并列时从离命中点最远处）开始找，并列的一段不会在 0 度处断开
+    int start = 0;
+    if (round.isFull()) {
+        const auto farthest = std::max_element(
+            samples.begin(), samples.end(),
+            [&](const Sample& a, const Sample& b) { return pickedGap(a) < pickedGap(b); });
+        start = static_cast<int>((isFlat ? farthest : highest) - samples.begin());
+    }
+    const auto angleAt = [&](int i) { return round.sweep * i / kIntervals; };
+    const auto sampleAt = [&](int i) { // i 可以超过一圈
+        Sample sample = samples[i <= kIntervals ? i : i - kIntervals];
+        sample.angle = angleAt(i);
+        return sample;
+    };
+    std::vector<Sample> tied;
+    // 从 begin 到 end 都并列，取最靠近命中点的位置
+    const auto addNearest = [&](int begin, int end) {
+        int nearest = begin;
+        for (int i = begin; i <= end; ++i) {
+            if (pickedGap(sampleAt(i)) < pickedGap(sampleAt(nearest))) {
+                nearest = i;
+            }
+        }
+        double low = angleAt(std::max(nearest - 1, begin));
+        double high = angleAt(std::min(nearest + 1, end));
+        for (int step = 0; step < 50; ++step) {
+            const double third = (high - low) / 3.0;
+            const bool isLeft = pickedGap(evaluate(low + third)) < pickedGap(evaluate(high - third));
+            (isLeft ? high : low) = isLeft ? high - third : low + third;
+        }
+        tied.push_back(evaluate(0.5 * (low + high)));
+    };
+    const int stop = start + kIntervals;
+    for (int i = start; i < stop; ++i) {
+        int end = i;
+        while (end <= stop && sampleAt(end).cost <= runLimit) {
+            ++end;
+        }
+        if (end - i > kTiedIntervals) {
+            addNearest(i, end - 1);
+            i = end - 1;
+        }
+        if (i < stop) {
+            searchInterval(sampleAt(i), sampleAt(i + 1));
+        }
+    }
+
+    double best = lowest->cost;
+    for (const Sample& candidate : candidates) {
+        best = std::min(best, candidate.cost);
+    }
+    // 同一处附近还有更好的，就不是并列
+    const auto isBeaten = [&](const Sample& candidate) {
+        return std::any_of(candidates.begin(), candidates.end(), [&](const Sample& other) {
+            return other.cost < candidate.cost
+                   && Length(Subtract(other.points[0], candidate.points[0])) < kSamePlace
+                   && Length(Subtract(other.points[1], candidate.points[1])) < kSamePlace;
+        });
+    };
+    for (const Sample& candidate : candidates) {
+        if (candidate.cost <= best + kTied && !isBeaten(candidate)) {
+            tied.push_back(candidate);
+        }
+    }
+
+    const Sample* chosen = &*lowest;
+    double chosenGap = std::numeric_limits<double>::infinity();
+    for (const Sample& candidate : tied) {
+        const double gap = pickedGap(candidate);
+        if (candidate.cost <= best + kTied && gap < chosenGap) {
+            chosen = &candidate;
+            chosenGap = gap;
+        }
+    }
+    return chosen->points;
+}
+
+// 可以在中心、最小、最大距离之间切换时返回两侧（至少一侧是圆），否则返回空
+std::optional<std::array<DistanceSide, 2>> DistanceSides(const Target& first, const Target& second,
+                                                         const std::vector<MeasureTarget>& targets)
+{
+    std::array<DistanceSide, 2> sides = {{{&first, {}, targets[0].point}, {&second, {}, targets[1].point}}};
+    if (first.basis == BasisKind::None || second.basis == BasisKind::None) {
+        return std::nullopt;
+    }
+    if (first.info.kind == TargetKind::CylinderFace && second.info.kind == TargetKind::CylinderFace) {
+        if (!(AngleBetween(first.direction, second.direction) < kParallelDegrees)) {
+            return std::nullopt;
+        }
+        sides[0].round = CylinderSection(first, first.info.anchor);
+        sides[1].round = CylinderSection(second, FootOnBasis(first.info.anchor, second));
+        return sides;
+    }
+    bool hasRound = false;
+    for (DistanceSide& side : sides) {
+        const TargetKind kind = side.target->info.kind;
+        if (kind == TargetKind::CircleEdge || kind == TargetKind::ArcEdge) {
+            side.round = EdgeRound(*side.target);
+            if (!side.round) {
+                return std::nullopt;
+            }
+            hasRound = true;
+        }
+    }
+    return hasRound ? std::optional(sides) : std::nullopt;
+}
+
+// 最小或最大距离的两个点。延伸后的直线、平面穿过圆时最小距离没有意义，返回空
+std::optional<Span> ExtremeDistance(const std::array<DistanceSide, 2>& sides, bool isMaximum)
+{
+    constexpr double kCrossing = 1e-6; // 毫米
+    const auto& [first, second] = sides;
+    // 两边都是圆时沿小的搜索：大圆上的取样间隔可能跨过整个小圆
+    const bool isSwapped =
+        !first.round || (second.round && second.round->radius < first.round->radius);
+    Span span = isSwapped ? ExtremeSpan(second, first, isMaximum) : ExtremeSpan(first, second, isMaximum);
+    if (isSwapped) {
+        std::swap(span[0], span[1]);
+    }
+    const auto isExtended = [](const DistanceSide& side) {
+        return !side.round && side.target->basis != BasisKind::Point;
+    };
+    if (!isMaximum && (isExtended(first) || isExtended(second))
+        && Length(Subtract(span[1], span[0])) <= kCrossing) {
+        return std::nullopt;
+    }
+    return span;
+}
+
 } // namespace
 
-Measurement Measure(const LoadedModel& model, const std::vector<MeasureTarget>& targets)
+Measurement Measure(const LoadedModel& model, const std::vector<MeasureTarget>& targets,
+                    DistanceMode mode)
 {
     if (targets.empty() || targets.size() > 2) {
         return {};
@@ -681,9 +1068,18 @@ Measurement Measure(const LoadedModel& model, const std::vector<MeasureTarget>& 
         MeasureBases(first, second, angle, result.span);
     }
 
+    const auto sides = DistanceSides(first, second, targets);
+    result.hasDistanceModes = sides.has_value();
+    const bool isExtreme = sides && mode != DistanceMode::Center;
+    if (isExtreme) {
+        result.span = ExtremeDistance(*sides, mode == DistanceMode::Maximum);
+    }
+
     if (result.span) {
         const Vector delta = Subtract((*result.span)[1], (*result.span)[0]);
-        const Quantity distance = isApproximate ? Quantity::NearestDistance
+        const Quantity distance = isExtreme ? (mode == DistanceMode::Minimum ? Quantity::MinimumDistance
+                                                                             : Quantity::MaximumDistance)
+                                  : isApproximate ? Quantity::NearestDistance
                                   : first.isCentered && second.isCentered
                                       ? Quantity::CenterDistance
                                       : Quantity::Distance;

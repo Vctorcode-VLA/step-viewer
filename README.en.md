@@ -28,7 +28,7 @@ Get the files from the [latest release](https://github.com/Vctorcode-VLA/step-vi
 - **Cache.** Parsed results are cached, so reopening the same file takes about two seconds. The cache follows the file's content, so renaming or moving the file keeps it valid.
 - **Assembly tree.** Lists sub-assemblies and parts by level. Select, hide, isolate and search parts, or click them in the 3D view. Hide and isolate can be undone and redone.
 - **Section view.** Cuts the model with one plane perpendicular to the X, Y or Z axis. Cut faces are capped in each part's color.
-- **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. Each result is marked as exact geometry or as an approximation.
+- **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. On Windows, distances to circles and arcs can be switched between center, minimum and maximum. Each result is marked as exact geometry or as an approximation.
 - **Colors.** Parts use the colors stored in the STEP file, or a fixed palette when the file has none. One click switches to a distinct color per part.
 - **Android.** Same features as the Windows version in a phone layout, portrait and landscape. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
 
