@@ -11,6 +11,13 @@
 #include <QString>
 #include <QStringList>
 
+// 一项没有导出的原因
+enum class ExportSkipReason {
+    SourceMissing,  // 要复制的文件不见了
+    PartNotFound,   // 装配体里没有与登记相符的零件
+    PartNotWritten, // 装配体里的零件没能写成文件
+};
+
 struct ExportItem {
     QString name;       // 零件名称，也是导出文件名的主体（不含扩展名）
     QString extension;  // 导出文件的扩展名，带点，如“.step”“.stp”
@@ -19,6 +26,14 @@ struct ExportItem {
     int quantity = 1;
     QString sizeText;   // BOM 表的“外形尺寸”，没有就留空
     QString note;
+    ExportSkipReason skipReason = ExportSkipReason::SourceMissing; // sourceFile 不存在时，记进 skippedItems 的原因
+};
+
+struct SkippedExportItem {
+    QString zoneName; // ExportFilesTo 里为空
+    QString name;     // 零件名称；ExportFilesTo 里带扩展名
+    QString origin;   // 同 ExportItem::origin
+    ExportSkipReason reason = ExportSkipReason::SourceMissing;
 };
 
 struct ExportZone {
@@ -50,8 +65,8 @@ struct ExportResult {
     bool cancelled = false;
     QStringList folders;      // 建好的文件夹的完整路径
     int stepFileCount = 0;
-    QStringList skippedItems; // 源文件不见了而没有导出的，每项是“加工区名称：零件名称”
-    QStringList emptyZones;   // 没有可导出的零件、因而没有建文件夹的加工区
+    QList<SkippedExportItem> skippedItems; // 源文件不存在而没有导出的
+    QStringList emptyZones;                // 没有可导出的零件、因而没有建文件夹的加工区
 };
 
 // 逐个加工区新建文件夹、复制文件、写“<加工区名称> - BOM 表.xlsx”。

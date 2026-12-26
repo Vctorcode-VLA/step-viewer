@@ -246,14 +246,22 @@ int MachiningStore::addParts(qint64 zoneId, qint64 fileId, const QList<Machining
     RequireFile(m_database, fileId);
     int added = 0;
     for (const MachiningPart& part : parts) {
-        added += m_database
-                     .run(QStringLiteral("INSERT OR IGNORE INTO machining_items("
-                                         "zone_id, file_id, part_index, part_name, "
-                                         "size_x, size_y, size_z, face_count) "
-                                         "VALUES(?, ?, ?, ?, ?, ?, ?, ?)"),
-                          {zoneId, fileId, part.partIndex, TextValue(part.name), part.size[0],
-                           part.size[1], part.size[2], part.faceCount})
-                     .numRowsAffected();
+        const int inserted = m_database
+                                 .run(QStringLiteral("INSERT OR IGNORE INTO machining_items("
+                                                     "zone_id, file_id, part_index, part_name, "
+                                                     "size_x, size_y, size_z, face_count) "
+                                                     "VALUES(?, ?, ?, ?, ?, ?, ?, ?)"),
+                                      {zoneId, fileId, part.partIndex, TextValue(part.name), part.size[0],
+                                       part.size[1], part.size[2], part.faceCount})
+                                 .numRowsAffected();
+        if (inserted == 0) {
+            m_database.run(QStringLiteral("UPDATE machining_items SET part_name = ?, size_x = ?, size_y = ?, "
+                                          "size_z = ?, face_count = ? "
+                                          "WHERE zone_id = ? AND file_id = ? AND part_index = ?"),
+                           {TextValue(part.name), part.size[0], part.size[1], part.size[2], part.faceCount,
+                            zoneId, fileId, part.partIndex});
+        }
+        added += inserted;
     }
     transaction.commit();
     return added;

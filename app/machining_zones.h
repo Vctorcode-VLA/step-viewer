@@ -24,6 +24,7 @@ class AppSettings;
 class FileLibrary;
 struct FileRecord;
 class QThread;
+class StepDocument;
 
 // 加工区列表的一行：加工区的标题行，或展开时跟在它后面的一个零件
 struct MachiningRow {
@@ -92,8 +93,9 @@ class MachiningZones : public QObject {
     Q_PROPERTY(bool cancelling READ cancelling NOTIFY exportStateChanged) // 已请求取消，还没停下
 
 public:
-    // library 和 settings 要比本对象存在得久
-    MachiningZones(FileLibrary& library, AppSettings& settings, QObject* parent = nullptr);
+    // 三个参数都要比本对象存在得久。document 用来登记零件，以及避免与读入模型同时使用内核
+    MachiningZones(FileLibrary& library, AppSettings& settings, const StepDocument& document,
+                   QObject* parent = nullptr);
     ~MachiningZones() override;
 
     QAbstractItemModel* rows() { return &m_rows; }
@@ -109,12 +111,15 @@ public:
     QString exportStatus() const { return m_exportStatus; }
     bool cancelling() const;
 
-    // 写操作：失败时返回 false（createZone 和 addOption 返回 0，addFiles 返回 -1），原因在 errorText 里
+    // 写操作：失败时返回 false（createZone 和 addOption 返回 0，addFiles 和 addParts 返回 -1），原因在 errorText 里
     Q_INVOKABLE qint64 createZone(const QString& name, const QString& process, const QString& material);
     Q_INVOKABLE bool updateZone(qint64 zoneId, const QString& name, const QString& process, const QString& material);
     Q_INVOKABLE bool deleteZone(qint64 zoneId);
     // 返回新登记的条数，已经在里面的不重复登记。成功后展开这个加工区
     Q_INVOKABLE int addFiles(qint64 zoneId, const QList<qint64>& fileIds);
+    // 登记当前显示的模型里的零件。fileId 是它在文件库里的文件，partIndexes 是 LoadedModel::parts 的序号。
+    // 其余同 addFiles
+    Q_INVOKABLE int addParts(qint64 zoneId, qint64 fileId, const QList<int>& partIndexes);
     Q_INVOKABLE bool setQuantity(qint64 itemId, int quantity);
     Q_INVOKABLE bool setNote(qint64 itemId, const QString& note);
     Q_INVOKABLE bool removeItem(qint64 itemId);
@@ -128,8 +133,11 @@ public:
     // 导出到 folder 时各加工区的文件夹名，只算不写。每项有 zoneId、name、folderName 和 nameTaken；
     // folder 不是本机文件夹时返回空列表
     Q_INVOKABLE QVariantList planExport(const QList<qint64>& zoneIds, const QUrl& folder) const;
+    // 这几个加工区里来自装配体的零件：partCount 是种数（几个加工区里都有的算一种），assemblyNames 是所属文件的名称
+    Q_INVOKABLE QVariantMap assemblyPartsIn(const QList<qint64>& zoneIds) const;
     // 以下两个在后台进行，结果由 exportFinished 给出。已有导出在进行时忽略；
-    // 没能开始时不发 exportFinished，原因在 errorText 里
+    // 没能开始时不发 exportFinished，原因在 errorText 里。
+    // 有装配体零件时要用内核重新读装配体：正在读入模型时不能开始，导出期间也不能开始读入模型（由 Main.qml 保证）
     Q_INVOKABLE void startExport(const QList<qint64>& zoneIds, const QUrl& folder);
     // 只有一个文件时 target 是要写的文件，已存在就覆盖；多个文件时是文件夹，不覆盖已有的文件
     Q_INVOKABLE void exportFiles(const QList<qint64>& fileIds, const QUrl& target);
@@ -146,12 +154,14 @@ signals:
     void errorTextChanged();
     void exportStateChanged();
     // kind（"zones" 或 "files"）、cancelled、error（成功时为空串）、targetDir、folders、stepFileCount、
-    // bomCount、skippedItems、emptyZones
+    // bomCount、skippedItems、emptyZones。skippedItems 每项有 zoneName、name、origin（装配体零件所属的文件名）
+    // 和 reason："missing" 文件找不到了，"mismatch" 与登记时的对不上，"failed" 没能写出
     void exportFinished(const QVariantMap& result);
 
 private:
     struct ExportJob;
-    using ExportTask = std::function<ExportResult(const std::atomic<bool>&, const ExportProgressCallback&)>;
+    using ExportStatusCallback = std::function<void(double progress, const QString& status)>; // progress 为 0 到 1
+    using ExportTask = std::function<ExportResult(const std::atomic<bool>&, const ExportStatusCallback&)>;
 
     template <typename Operation>
     bool write(Operation&& operation);
@@ -163,11 +173,12 @@ private:
     QList<MachiningZoneRecord> zonesByIds(const QList<qint64>& zoneIds) const; // 按给定的顺序，不存在的略过
     ExportItem exportItemOf(const FileRecord& file) const;
     void runExport(const QString& kind, const QString& targetDir, ExportTask task);
-    void showExportProgress(double progress, const QString& fileName);
+    void showExportProgress(double progress, const QString& status);
     void finishExport(const ExportJob& job);
 
     FileLibrary& m_library;
     AppSettings& m_settings;
+    const StepDocument& m_document;
 
     QList<MachiningZoneRecord> m_zoneRecords;
     QList<MachiningItemRecord> m_items;

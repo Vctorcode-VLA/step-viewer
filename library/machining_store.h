@@ -65,6 +65,7 @@ public:
 
     // 已经在这个加工区里的不重复登记，原来的数量和备注不变。返回新登记的条数
     int addFiles(qint64 zoneId, const QList<qint64>& fileIds);
+    // 零件已经在里面时，把名称、尺寸和面数更新成这次的：导出时与登记对不上的零件，重新放入一次就能对上
     int addParts(qint64 zoneId, qint64 fileId, const QList<MachiningPart>& parts);
     void setQuantity(qint64 itemId, int quantity); // 1 到 kMaxMachiningQuantity
     void setNote(qint64 itemId, const QString& note); // 去掉首尾空格，换行换成空格，不超过 200 个字符

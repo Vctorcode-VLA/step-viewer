@@ -1,21 +1,24 @@
-// 拖动文件时跟着光标的示意块：被拖的文件的缩略图和名称，多个文件时叠几层并标出个数。
+// 拖动文件库的文件或装配体的零件时跟着光标的示意块：被拖的那个的缩略图和名称，多个时叠几层并标出个数。
 // 窗口内拖放按 Drag.hotSpot 的位置找放置区，所以它必须真的跟着光标移动。
-// 放置区的 keys 用 "step-viewer/library-files"，要放入的文件从 drop.source.fileIds 取
+// 放置区从 drop.source 取 items、unit 和 addToZone，不必知道拖的是什么
 import QtQuick
 import StepViewer
 
 Item {
     id: ghost
 
-    property var fileIds: []
-    property string fileName
+    required property string dragKey // 放置区按它的 keys 认
+    required property string unit    // 接在个数后面，例如“个文件”
+    required property var addToZone  // 函数 (zoneId, items)，把 items 放进这个加工区
+    property var items: []
+    property string itemName
     property url thumbnailUrl
     // 正在拖的那张卡片或那一行的 DragHandler；它中途被销毁时自动变成 null，拖动随之取消
     property DragHandler handler: null
 
-    function start(newHandler, newFileIds, newFileName, newThumbnailUrl) {
-        fileIds = newFileIds
-        fileName = newFileName
+    function start(newHandler, newItems, newItemName, newThumbnailUrl) {
+        items = newItems
+        itemName = newItemName
         thumbnailUrl = newThumbnailUrl
         moveTo(newHandler.centroid.scenePosition)
         handler = newHandler
@@ -32,7 +35,7 @@ Item {
     visible: handler !== null
 
     Drag.dragType: Drag.Internal
-    Drag.keys: ["step-viewer/library-files"]
+    Drag.keys: [dragKey]
     Drag.hotSpot: Qt.point(-Theme.dragGhostOffset, -Theme.dragGhostOffset) // 在光标右下方，不被光标挡住
     onHandlerChanged: Drag.active = handler !== null
 
@@ -63,12 +66,12 @@ Item {
     Card {
         x: 2 * Theme.dragGhostLayerOffset
         y: 2 * Theme.dragGhostLayerOffset
-        visible: ghost.fileIds.length > 2
+        visible: ghost.items.length > 2
     }
     Card {
         x: Theme.dragGhostLayerOffset
         y: Theme.dragGhostLayerOffset
-        visible: ghost.fileIds.length > 1
+        visible: ghost.items.length > 1
     }
     Card {
         DropShadow { radius: Theme.radiusGroup }
@@ -103,7 +106,7 @@ Item {
                 rightMargin: Theme.space10
                 verticalCenter: parent.verticalCenter
             }
-            text: ghost.fileName
+            text: ghost.itemName
             elide: Text.ElideRight
             font.pixelSize: Theme.fontSmall
             font.weight: Font.DemiBold
@@ -120,13 +123,13 @@ Item {
         width: Math.max(height, count.implicitWidth + 2 * Theme.space6)
         height: Theme.dragGhostBadgeSize
         radius: height / 2
-        visible: ghost.fileIds.length > 1
+        visible: ghost.items.length > 1
         color: Theme.accent
 
         AppText {
             id: count
             anchors.centerIn: parent
-            text: ghost.fileIds.length
+            text: ghost.items.length
             color: Theme.accentText
             font.pixelSize: Theme.fontTiny
             font.weight: Font.DemiBold

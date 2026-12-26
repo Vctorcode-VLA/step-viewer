@@ -380,12 +380,16 @@ void CheckMachiningNoDuplicateItems()
     }
 
     ExpectEqual(machining.addFiles(zoneId, {fileId}), 0, "重复放入文件新增的条数");
-    ExpectEqual(machining.addParts(zoneId, fileId, parts), 0, "重复放入零件新增的条数");
+    ExpectEqual(machining.addParts(zoneId, fileId, {{0, QStringLiteral("新底板"), {1, 2, 4}, 7}}), 0,
+                "重复放入零件新增的条数");
     ExpectEqual(machining.items().size(), qsizetype(2), "登记条数");
     for (const MachiningItemRecord& item : machining.items()) {
         ExpectEqual(item.quantity, 5, "原来的数量");
         ExpectEqual(item.note, QStringLiteral("原备注"), "原来的备注");
     }
+    const MachiningItemRecord part = machining.items().at(1);
+    Expect(part.partName == QStringLiteral("新底板") && part.size[2] == 4 && part.faceCount == 7,
+           "重复放入的零件没有更新核对用的名称、尺寸和面数");
     const qint64 otherZone = machining.createZone(QStringLiteral("二号区"), {}, {});
     ExpectEqual(machining.addFiles(otherZone, {fileId}), 1, "放进另一个加工区的条数");
 }

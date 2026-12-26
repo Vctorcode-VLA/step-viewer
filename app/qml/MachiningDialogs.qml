@@ -16,7 +16,11 @@ Item {
 
     // 新建加工区；fileIds 不为空时，建好后把这些文件放进去
     function newZone(fileIds) {
-        zoneDialog.create(fileIds)
+        zoneDialog.create(fileIds.length > 0 ? zoneId => machining.addFiles(zoneId, fileIds) : null)
+    }
+    // 新建加工区，建好后调用 callback(zoneId)
+    function newZoneThen(callback) {
+        zoneDialog.create(callback)
     }
     function editZone(zoneId) {
         zoneDialog.edit(zoneId)

@@ -14,6 +14,7 @@ AppDialog {
     property string folder // 本机路径，正斜杠；空字符串表示还没有选
     readonly property bool canExport: checkedIds.length > 0 && folder.length > 0
     readonly property var plan: visible && canExport ? machining.planExport(checkedIds, fileUrl(folder)) : []
+    readonly property var assemblyParts: visible ? machining.assemblyPartsIn(checkedIds) : null
     signal confirmed(var zoneIds, url folder)
 
     // zoneId 为 0 时勾选全部非空的加工区
@@ -54,6 +55,15 @@ AppDialog {
         const list = names.length > 3 ? `${names.slice(0, 2).join("")}等`
                                       : `${names.slice(0, -1).join("")}和${names[names.length - 1]}`
         return `会在这里新建 ${names.length} 个文件夹：${list}，各放进自己的 STEP 文件和一张 BOM 表。`
+    }
+
+    // 没有来自装配体的零件时为空
+    function assemblyText() {
+        if (!assemblyParts || assemblyParts.partCount === 0)
+            return ""
+        const names = assemblyParts.assemblyNames
+        const [source, target] = names.length === 1 ? [`装配体“${names[0]}”`, "它"] : [` ${names.length} 个装配体`, "它们"]
+        return `有 ${assemblyParts.partCount} 种零件来自${source}，导出时要把${target}重新读一遍，大文件约 1 分钟。`
     }
 
     title: "导出加工区"
@@ -260,6 +270,16 @@ AppDialog {
         topPadding: Theme.space6
         wrapMode: Text.Wrap
         text: dialog.planText()
+        color: Theme.text3
+        font.pixelSize: Theme.fontSmall
+    }
+    AppText {
+        width: parent.width
+        leftPadding: Theme.settingsLabelWidth + Theme.space10
+        topPadding: Theme.space6
+        visible: text.length > 0
+        wrapMode: Text.Wrap
+        text: dialog.assemblyText()
         color: Theme.text3
         font.pixelSize: Theme.fontSmall
     }

@@ -161,7 +161,7 @@ ExportResult ExportZones(const QString& targetDir, const QList<ExportZone>& zone
                 if (QFileInfo(item.sourceFile).isFile()) {
                     items.append(item);
                 } else {
-                    result.skippedItems.append(zone.name + QStringLiteral("：") + item.name);
+                    result.skippedItems.append({zone.name, item.name, item.origin, item.skipReason});
                 }
             }
             if (items.isEmpty()) {
@@ -275,7 +275,7 @@ ExportResult ExportFilesTo(const QString& targetDir, const QList<ExportItem>& it
         UniqueNames names;
         for (const ExportItem& item : items) {
             if (!QFileInfo(item.sourceFile).isFile()) {
-                result.skippedItems.append(item.name + item.extension);
+                result.skippedItems.append({QString(), item.name + item.extension, item.origin, item.skipReason});
                 continue;
             }
             const QString base = SafeFileName(item.name);

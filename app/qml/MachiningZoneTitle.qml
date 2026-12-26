@@ -8,7 +8,7 @@ Item {
     id: root
 
     required property Item zone // 列表里的这一行，各角色是它的属性
-    property int dropFileCount: 0 // 正拖到这个加工区上的文件数，0 = 没有
+    property string dropText // 正拖到这个加工区上的是什么，例如“3 个文件”；空的 = 没有
     signal toggled()
     signal menuRequested(Item anchor)
 
@@ -81,7 +81,7 @@ Item {
         }
         height: Theme.zoneTagHeight
         spacing: Theme.space6
-        visible: root.dropFileCount === 0
+        visible: root.dropText.length === 0
 
         Tag {
             text: root.zone.process
@@ -96,7 +96,7 @@ Item {
     Row {
         anchors { left: tags.left; verticalCenter: tags.verticalCenter }
         spacing: Theme.space6
-        visible: root.dropFileCount > 0
+        visible: root.dropText.length > 0
 
         AppIcon {
             anchors.verticalCenter: parent.verticalCenter
@@ -106,7 +106,7 @@ Item {
         }
         AppText {
             width: Math.min(implicitWidth, tags.width - Theme.iconSmall - Theme.space6)
-            text: `松开，把 ${root.dropFileCount} 个文件放进“${root.zone.name}”`
+            text: `松开，把 ${root.dropText}放进“${root.zone.name}”`
             elide: Text.ElideRight
             color: Theme.accent
             font.pixelSize: Theme.fontSmall

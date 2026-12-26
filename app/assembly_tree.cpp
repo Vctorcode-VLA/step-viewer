@@ -4,6 +4,8 @@
 #include <array>
 #include <utility>
 
+#include <QSet>
+
 #include "app/part_palette.h"
 
 bool AssemblyRow::operator==(const AssemblyRow& other) const
@@ -131,6 +133,20 @@ void AssemblyTree::clearSelection()
 {
     m_state.clearSelection();
     publishState();
+}
+
+QList<int> AssemblyTree::selectedParts() const
+{
+    QList<int> parts;
+    QSet<int> known;
+    for (int node = 0; node < m_state.nodeCount(); ++node) {
+        const int part = m_state.model()->nodes[node].part;
+        if (part >= 0 && m_state.isSelected(node) && !known.contains(part)) {
+            known.insert(part);
+            parts.append(part);
+        }
+    }
+    return parts;
 }
 
 void AssemblyTree::setHidden(int node, bool hidden)

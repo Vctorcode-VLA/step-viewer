@@ -166,10 +166,10 @@ int main(int argc, char* argv[])
     AppSettings settings(dataDirectory, usePhoneLayout);
     const LibraryPaths paths(settings.dataDirectory());
     FileLibrary library(paths, &settings);
-    MachiningZones machining(library, settings);
     ExternalFileOpener opener(library);
     ParseStats parseStats(paths, usePhoneLayout);
     StepDocument document(paths, !parser.isSet(noCacheOption), parseStats);
+    MachiningZones machining(library, settings, document);
     QQmlApplicationEngine engine;
     QVariantMap windowProperties = phoneWindow;
     windowProperties.insert(QStringLiteral("document"), QVariant::fromValue(&document));

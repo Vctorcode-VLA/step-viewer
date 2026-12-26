@@ -249,7 +249,12 @@ Item {
     }
 
     // 声明在加工区一栏后面，画在它上面
-    FileDragGhost { id: dragGhost }
+    FileDragGhost {
+        id: dragGhost
+        dragKey: "step-viewer/library-files"
+        unit: "个文件"
+        addToZone: page.addToZone
+    }
 
     FileDialog {
         id: importDialog
@@ -303,46 +308,10 @@ Item {
             onTriggered: Qt.callLater(page.startRename, fileMenu.fileId)
         }
         // “加入加工区”这一项由 delegate 生成，文字取自子菜单的 title
-        PopupMenu {
-            id: zoneMenu
-
-            readonly property bool hasZones: page.machining.zones.length > 0
-
-            title: "加入加工区"
-
-            // 用 Repeater 的话，加工区更新后重建的条目会排到“新建加工区…”后面
-            Instantiator {
-                model: page.machining.zones
-                onObjectAdded: (index, object) => zoneMenu.insertItem(index, object)
-                onObjectRemoved: (index, object) => zoneMenu.removeItem(object)
-
-                delegate: MenuEntry {
-                    required property var modelData
-
-                    text: zoneName.elidedText
-                    iconName: "box"
-                    // 放入后 zones 会更新，这些条目随之重建，要等这次点击处理完
-                    onTriggered: Qt.callLater(page.addToZone, modelData.zoneId, selection.ids)
-
-                    TextMetrics {
-                        id: zoneName
-                        text: modelData.name
-                        font.pixelSize: Theme.fontBody
-                        elide: Text.ElideRight
-                        elideWidth: Theme.menuWidth - 2 * Theme.menuPadding - 2 * Theme.menuEntryPadding
-                                    - Theme.menuIconSize - Theme.menuEntryGap
-                    }
-                }
-            }
-            MenuRule {
-                visible: zoneMenu.hasZones
-                height: zoneMenu.hasZones ? implicitHeight : 0
-            }
-            MenuEntry {
-                text: "新建加工区…"
-                iconName: "plus"
-                onTriggered: Qt.callLater(page.machiningDialogs.newZone, selection.ids)
-            }
+        AddToZoneMenu {
+            machining: page.machining
+            onZonePicked: zoneId => page.addToZone(zoneId, selection.ids)
+            onNewZoneRequested: page.machiningDialogs.newZone(selection.ids)
         }
         MenuEntry {
             text: "导出 STEP…"

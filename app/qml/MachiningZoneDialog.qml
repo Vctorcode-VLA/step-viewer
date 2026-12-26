@@ -10,16 +10,16 @@ AppDialog {
 
     required property MachiningZones machining
     property int zoneId: 0 // 0 = 新建
-    property var fileIds: [] // 新建后要放进去的文件
+    property var whenCreated: null // 新建后调用的函数 (zoneId)，用来放入文件或零件；可以没有
     property string process
     property string material
     property bool nameFollowsProcess: false // 新建时名称还没有手工改过，跟着所选的工艺变
     property string failure
     signal manageRequested()
 
-    function create(ids) {
+    function create(callback) {
         zoneId = 0
-        fileIds = ids
+        whenCreated = callback
         process = machining.processes[0]?.name ?? ""
         material = machining.materials[0]?.name ?? ""
         nameFollowsProcess = true
@@ -31,7 +31,7 @@ AppDialog {
         if (!zone)
             return
         zoneId = id
-        fileIds = []
+        whenCreated = null
         process = zone.process
         material = zone.material
         nameFollowsProcess = false
@@ -74,8 +74,8 @@ AppDialog {
         close()
         if (newId !== 0) {
             AppSettings.machiningPanelVisible = true
-            if (fileIds.length > 0)
-                machining.addFiles(newId, fileIds)
+            if (whenCreated)
+                whenCreated(newId)
         }
     }
 

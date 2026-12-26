@@ -109,6 +109,8 @@ public:
     // 展开它的各级上级，并请求滚动到它；搜索时不动展开状态，它不在搜索结果里就不滚动
     Q_INVOKABLE void reveal(int node);
     Q_INVOKABLE bool isSelected(int node) const { return m_state.isSelected(node); } // 自己或某一级上级在选中集合里
+    // 选中的节点（子装配包括它下面的全部）是哪些零件，不重复，按树上的先后。返回 LoadedModel::parts 的序号
+    Q_INVOKABLE QList<int> selectedParts() const;
     Q_INVOKABLE void setHidden(int node, bool hidden);
     Q_INVOKABLE void setSelectionHidden(bool hidden);
     Q_INVOKABLE void isolateSelection();

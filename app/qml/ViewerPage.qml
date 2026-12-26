@@ -57,6 +57,27 @@ Item {
         contextMenu.popup(page, position.x, position.y)
     }
 
+    // 选中的零件，拖进加工区或从菜单加入时用。带上文件的 id：在新建加工区的对话框里填写时，
+    // 从别的应用可能交来另一个文件，零件的序号就不对了
+    function selectedParts() {
+        const source = fileId
+        return assemblyTree.selectedParts().map(partIndex => ({ fileId: source, partIndex }))
+    }
+
+    function addToZone(zoneId, parts) {
+        const indexes = parts.filter(part => part.fileId === fileId).map(part => part.partIndex)
+        if (indexes.length > 0)
+            machining.addParts(zoneId, fileId, indexes)
+        AppSettings.machiningPanelVisible = true // 一栏收起时看不到结果
+    }
+
+    // 从装配树拖出：拖的是全部选中的，被拖的没选中时先只选中它
+    function startPartDrag(node, name, handler) {
+        if (!assemblyTree.isSelected(node))
+            assemblyTree.select(node, false)
+        dragGhost.start(handler, selectedParts(), name, "")
+    }
+
     // 浮层下面垫一层：点在浮层的空白处不能穿到视图上去取消选择或弹出菜单。中键和滚轮照常穿过
     component PointerShield: MouseArea {
         anchors.fill: parent
@@ -203,6 +224,7 @@ Item {
         assembly: assemblyTree
         onInteracted: page.forceActiveFocus() // 搜索框因此失去焦点
         onMenuRequested: (item, x, y) => page.showContextMenu(item, x, y, false)
+        onDragStarted: (node, name, handler) => page.startPartDrag(node, name, handler)
     }
 
     MachiningPanel {
@@ -348,12 +370,28 @@ Item {
         }
     }
 
+    // 声明在加工区一栏和视图后面，画在它们上面
+    FileDragGhost {
+        id: dragGhost
+        dragKey: "step-viewer/assembly-parts"
+        unit: "种零件"
+        addToZone: page.addToZone
+    }
+
     // 树上和模型上共用的右键菜单
     PopupMenu {
         id: contextMenu
 
         property bool forBlankArea: false  // 模型旁的空白处
         property bool allHidden: false // 选中的全部已隐藏
+
+        // “加入加工区”这一项由它生成，文字取自子菜单的 title
+        delegate: SubmenuEntry {
+            iconName: "box"
+            visible: !contextMenu.forBlankArea
+            enabled: !contextMenu.forBlankArea // 否则键盘上下移动时会停在看不见的条目上
+            height: contextMenu.forBlankArea ? 0 : implicitHeight
+        }
 
         ContextEntry {
             shown: !contextMenu.forBlankArea && !contextMenu.allHidden
@@ -380,6 +418,18 @@ Item {
             text: "缩放到所选"
             iconName: "zoom-sel"
             onTriggered: modelView.zoomToSelection()
+        }
+        MenuRule {
+            visible: !contextMenu.forBlankArea
+            height: contextMenu.forBlankArea ? 0 : implicitHeight
+        }
+        AddToZoneMenu {
+            machining: page.machining
+            onZonePicked: zoneId => page.addToZone(zoneId, page.selectedParts())
+            onNewZoneRequested: {
+                const parts = page.selectedParts()
+                page.machiningDialogs.newZoneThen(zoneId => page.addToZone(zoneId, parts))
+            }
         }
         MenuRule {
             visible: !contextMenu.forBlankArea

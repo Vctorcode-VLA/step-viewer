@@ -42,6 +42,13 @@ target_link_libraries(check_model_cache PRIVATE step_core tools_common)
 add_test(NAME model_cache_round_trip
     COMMAND check_model_cache ${CMAKE_CURRENT_BINARY_DIR}/model_cache)
 
+# 把零件各写成一个 STEP 文件
+add_executable(check_part_export check_part_export.cpp)
+target_link_libraries(check_part_export PRIVATE step_core tools_common)
+
+add_test(NAME part_export
+    COMMAND check_part_export ${small_assembly} ${CMAKE_CURRENT_BINARY_DIR}/part_export)
+
 # 点选的射线求交，不需要 STEP 文件
 add_executable(check_model_picking check_model_picking.cpp)
 target_link_libraries(check_model_picking PRIVATE step_core tools_common)

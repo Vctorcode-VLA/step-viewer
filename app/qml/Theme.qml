@@ -243,11 +243,11 @@ QtObject {
     readonly property int cardProgressWidth: 120
     readonly property int cardCheckSize: 20 // 只用于电脑：多选时卡片左上角的对勾标记
     readonly property int cardCheckInset: 8
-    // 只用于电脑：拖动文件时跟着光标的示意块
+    // 只用于电脑：拖动文件或装配树的行时跟着光标的示意块
     readonly property int dragGhostWidth: 150
     readonly property int dragGhostHeight: 44
     readonly property int dragGhostOffset: 10 // 离光标多远
-    readonly property int dragGhostLayerOffset: 4 // 多个文件时后面每层错开多少
+    readonly property int dragGhostLayerOffset: 4 // 多个时后面每层错开多少
     readonly property int dragGhostBadgeSize: 20
     readonly property int dragGhostBadgeOverhang: 8
 

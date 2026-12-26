@@ -4,32 +4,56 @@
 #include <array>
 #include <exception>
 #include <filesystem>
+#include <iterator>
 #include <new>
 #include <optional>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <QDate>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QSet>
+#include <QTemporaryDir>
 #include <QThread>
 
 #include "app/app_settings.h"
 #include "app/file_library.h"
+#include "app/power_throttling.h"
+#include "app/step_document.h"
 #include "core/model_cache.h"
+#include "core/part_export.h"
 #include "library/library_store.h"
 
 namespace {
 
-constexpr double kProgressStep = 0.01; // 进度变化不到这么多、文件也没换时不通知界面
+constexpr double kProgressStep = 0.01; // 进度变化不到这么多、文字也没变时不通知界面
+constexpr uint kExportStackBytes = 64 * 1024 * 1024; // 要读装配体，与 StepDocument 的读入线程相同
+constexpr double kReadAssembliesShare = 0.9; // 有装配体零件时，读装配体和写出零件占总进度的多少
+// 读一个装配体的进度里，读取文件和转换几何各到哪里为止，其余是写出零件。按大文件的用时估的
+constexpr double kReadFileEnd = 0.3;
+constexpr double kTransferEnd = 0.9;
 
 std::filesystem::path ToPath(const QString& file)
 {
     return std::filesystem::path(file.toStdU16String());
 }
 
-// 模型缓存里的整体包围盒是由各实例的包围盒外包出来的，所以写“约”。没有缓存时为空
-QString SizeText(const QString& cacheFile)
+// 从大到小。没有可显示的尺寸（全为 0）时为空
+QString SizeText(std::array<double, 3> size)
+{
+    std::sort(size.begin(), size.end(), std::greater<>());
+    if (!(size[0] > 0)) {
+        return {};
+    }
+    const auto text = [](double length) { return QString::number(length, 'f', 1); };
+    return QStringLiteral("%1 × %2 × %3").arg(text(size[0]), text(size[1]), text(size[2]));
+}
+
+// 整个文件的外形尺寸。模型缓存里的整体包围盒是由各实例的包围盒外包出来的，所以写“约”。没有缓存时为空
+QString FileSizeText(const QString& cacheFile)
 {
     const std::optional<std::array<double, 6>> bounds = ReadModelCacheBounds(ToPath(cacheFile));
     if (!bounds) {
@@ -39,12 +63,163 @@ QString SizeText(const QString& cacheFile)
     for (std::size_t axis = 0; axis < size.size(); ++axis) {
         size[axis] = (*bounds)[axis + 3] - (*bounds)[axis];
     }
-    std::sort(size.begin(), size.end(), std::greater<>());
-    if (!(size[0] > 0)) {
-        return {}; // 没有可显示的零件时包围盒全为 0
+    const QString text = SizeText(size);
+    return text.isEmpty() ? text : QStringLiteral("约 ") + text;
+}
+
+QString PartDisplayName(const QString& name)
+{
+    return name.isEmpty() ? QStringLiteral("未命名") : name;
+}
+
+// 导出时要重新读一遍的一个装配体，和要从里面拆出来的零件。同一种零件只列一次
+struct AssemblyToRead {
+    qint64 fileId = 0;
+    QString name;
+    QString file;
+    std::vector<PartExportRequest> requests; // target 在导出线程里才定
+};
+
+// 要导出的一项用的是哪个零件
+struct PartUse {
+    qsizetype zone = 0; // 以下两个是 ExportZone 列表和它的 items 里的序号
+    qsizetype item = 0;
+    std::size_t assembly = 0; // 以下两个是 AssemblyToRead 列表和它的 requests 里的序号
+    std::size_t request = 0;
+};
+
+struct PartExtraction {
+    std::vector<AssemblyToRead> assemblies;
+    std::vector<PartUse> uses;
+
+    // 记下 zone、item 这一项要用 file 里登记为 registered 的零件
+    void add(qsizetype zone, qsizetype item, const FileRecord& file, const QString& storedFile,
+             const MachiningItemRecord& registered)
+    {
+        auto assembly = std::find_if(assemblies.begin(), assemblies.end(),
+                                     [&](const AssemblyToRead& known) { return known.fileId == file.id; });
+        if (assembly == assemblies.end()) {
+            assembly = assemblies.insert(assembly, {file.id, file.name, storedFile, {}});
+        }
+        PartExportRequest request;
+        request.partIndex = registered.partIndex;
+        request.identity = {registered.partName.toStdString(), registered.size,
+                            static_cast<std::uint32_t>(registered.faceCount)};
+        // 几个加工区里都有的只拆一次。登记的先后不同，记下的尺寸可能不同，要一起比
+        std::vector<PartExportRequest>& requests = assembly->requests;
+        auto same = std::find_if(requests.begin(), requests.end(), [&](const PartExportRequest& known) {
+            return known.partIndex == request.partIndex && known.identity.name == request.identity.name
+                && known.identity.size == request.identity.size
+                && known.identity.faceCount == request.identity.faceCount;
+        });
+        if (same == requests.end()) {
+            same = requests.insert(same, std::move(request));
+        }
+        uses.push_back({zone, item, static_cast<std::size_t>(std::distance(assemblies.begin(), assembly)),
+                        static_cast<std::size_t>(std::distance(requests.begin(), same))});
     }
-    const auto text = [](double length) { return QString::number(length, 'f', 1); };
-    return QStringLiteral("约 %1 × %2 × %3").arg(text(size[0]), text(size[1]), text(size[2]));
+};
+
+// 把装配体里的零件拆到 directory 里，结果填进 zones：拆出来的填 sourceFile，没拆出来的填 skipReason。
+// 取消时抛 LoadCancelled
+template <typename Report>
+void ExtractParts(PartExtraction& extraction, QList<ExportZone>& zones, const QString& directory,
+                  const std::atomic<bool>& cancelRequested, const Report& report)
+{
+    double totalBytes = 0;
+    std::size_t totalParts = 0;
+    for (const AssemblyToRead& assembly : extraction.assemblies) {
+        totalBytes += double(QFileInfo(assembly.file).size());
+        totalParts += assembly.requests.size();
+    }
+
+    double doneBytes = 0;
+    std::size_t partsBefore = 0; // 前面几个装配体的零件数
+    for (std::size_t index = 0; index < extraction.assemblies.size(); ++index) {
+        AssemblyToRead& assembly = extraction.assemblies[index];
+        const std::size_t partCount = assembly.requests.size();
+        const QFileInfo info(assembly.file);
+        if (info.isFile()) { // 文件不见了的，由 ExportZones 按默认的原因跳过
+            for (std::size_t i = 0; i < partCount; ++i) {
+                // 内核在路径很长时写不出来，所以用短的序号名
+                const QString name =
+                    QStringLiteral("p%1.step").arg(qulonglong(partsBefore + i + 1), 4, 10, QLatin1Char('0'));
+                assembly.requests[i].target = ToPath(QDir(directory).filePath(name));
+            }
+
+            PartExportOptions options;
+            options.cancelRequested = &cancelRequested;
+            options.onProgress = [&](PartExportStage stage, double fraction) {
+                double done = 0;
+                QString status = QStringLiteral("正在读“%1”").arg(assembly.name);
+                switch (stage) {
+                case PartExportStage::ReadFile:
+                    done = kReadFileEnd * fraction;
+                    break;
+                case PartExportStage::Transfer:
+                    done = kReadFileEnd + (kTransferEnd - kReadFileEnd) * fraction;
+                    break;
+                case PartExportStage::WriteParts: {
+                    done = kTransferEnd + (1 - kTransferEnd) * fraction;
+                    const std::size_t current = std::min(std::size_t(fraction * double(partCount) + 0.5), partCount - 1);
+                    status = QStringLiteral("写出零件 %1 / %2：%3")
+                                 .arg(partsBefore + current + 1)
+                                 .arg(totalParts)
+                                 .arg(PartDisplayName(
+                                     QString::fromStdString(assembly.requests[current].identity.name)));
+                    break;
+                }
+                }
+                report((doneBytes + done * double(info.size())) / qMax(totalBytes, 1.0), status);
+            };
+
+            std::vector<PartExportStatus> statuses;
+            try {
+                statuses = ExportParts(ToPath(assembly.file), assembly.requests, options);
+            } catch (const std::runtime_error& error) { // 内核不知道文件显示成什么名字
+                throw std::runtime_error(
+                    QStringLiteral("无法读取“%1”：%2").arg(assembly.name, QString::fromUtf8(error.what())).toStdString());
+            }
+            for (const PartUse& use : extraction.uses) {
+                if (use.assembly != index) {
+                    continue;
+                }
+                ExportItem& item = zones[use.zone].items[use.item];
+                item.skipReason = statuses[use.request] == PartExportStatus::NotFound
+                                    ? ExportSkipReason::PartNotFound
+                                    : ExportSkipReason::PartNotWritten;
+                if (statuses[use.request] == PartExportStatus::Written) {
+                    item.sourceFile = QString::fromStdU16String(assembly.requests[use.request].target.u16string());
+                }
+            }
+        }
+        doneBytes += double(info.size());
+        partsBefore += partCount;
+    }
+}
+
+// 把复制文件的进度排到总进度的 start 到 1 这一段
+template <typename Report>
+ExportProgressCallback CopyProgress(const Report& report, double start = 0.0)
+{
+    return [report, start](const ExportProgress& progress) {
+        const double fraction =
+            progress.totalBytes > 0 ? qBound(0.0, double(progress.doneBytes) / double(progress.totalBytes), 1.0) : 0.0;
+        report(start + (1 - start) * fraction, QStringLiteral("正在复制 %1").arg(progress.currentFile));
+    };
+}
+
+QString SkipReasonName(ExportSkipReason reason)
+{
+    switch (reason) {
+    case ExportSkipReason::SourceMissing:
+        break;
+    case ExportSkipReason::PartNotFound:
+        return QStringLiteral("mismatch");
+    case ExportSkipReason::PartNotWritten:
+        return QStringLiteral("failed");
+    }
+    return QStringLiteral("missing");
 }
 
 } // namespace
@@ -123,8 +298,9 @@ struct MachiningZones::ExportJob {
     QString errorText;
 };
 
-MachiningZones::MachiningZones(FileLibrary& library, AppSettings& settings, QObject* parent)
-    : QObject(parent), m_library(library), m_settings(settings)
+MachiningZones::MachiningZones(FileLibrary& library, AppSettings& settings, const StepDocument& document,
+                               QObject* parent)
+    : QObject(parent), m_library(library), m_settings(settings), m_document(document)
 {
     connect(&m_library, &FileLibrary::recordsChanged, this, &MachiningZones::reload);
     reload();
@@ -176,6 +352,36 @@ int MachiningZones::addFiles(qint64 zoneId, const QList<qint64>& fileIds)
         count = store.addFiles(zoneId, fileIds);
         m_collapsedZones.remove(zoneId);
     });
+    return isAdded ? count : -1;
+}
+
+int MachiningZones::addParts(qint64 zoneId, qint64 fileId, const QList<int>& partIndexes)
+{
+    const std::shared_ptr<const LoadedModel> model = m_document.model();
+    QList<MachiningPart> parts;
+    int unfindable = 0;
+    for (const int index : partIndexes) {
+        if (!model || index < 0 || std::size_t(index) >= model->parts.size()) {
+            setErrorText(QStringLiteral("要放入的零件不在当前打开的文件里"));
+            return -1;
+        }
+        if (!IsFindableOnExport(*model, std::size_t(index))) {
+            ++unfindable;
+            continue;
+        }
+        const PartIdentity identity = IdentityOf(model->parts[index]);
+        parts.append({index, QString::fromStdString(identity.name), identity.size, int(identity.faceCount)});
+    }
+    int count = 0;
+    const bool isAdded = parts.isEmpty() || write([&](MachiningStore& store) {
+        count = store.addParts(zoneId, fileId, parts);
+        m_collapsedZones.remove(zoneId);
+    });
+    if (isAdded && unfindable > 0) {
+        setErrorText(QStringLiteral("有 %1 种零件没有放入：这个文件里有没能读出的零件，"
+                                    "而它们各有名称、尺寸和面数都相同的另一种零件，导出时分不清是哪一个")
+                         .arg(unfindable));
+    }
     return isAdded ? count : -1;
 }
 
@@ -254,6 +460,24 @@ QVariantList MachiningZones::planExport(const QList<qint64>& zoneIds, const QUrl
     return list;
 }
 
+QVariantMap MachiningZones::assemblyPartsIn(const QList<qint64>& zoneIds) const
+{
+    QSet<std::pair<qint64, int>> parts;
+    QSet<qint64> files;
+    QStringList names;
+    for (const MachiningItemRecord& item : m_items) {
+        if (item.partIndex < 0 || !zoneIds.contains(item.zoneId)) {
+            continue;
+        }
+        parts.insert({item.fileId, item.partIndex});
+        if (!files.contains(item.fileId)) {
+            files.insert(item.fileId);
+            names.append(m_library.fileName(item.fileId));
+        }
+    }
+    return {{QStringLiteral("partCount"), int(parts.size())}, {QStringLiteral("assemblyNames"), names}};
+}
+
 void MachiningZones::startExport(const QList<qint64>& zoneIds, const QUrl& folder)
 {
     if (exporting()) {
@@ -266,7 +490,6 @@ void MachiningZones::startExport(const QList<qint64>& zoneIds, const QUrl& folde
                                          : QStringLiteral("没有要导出的加工区"));
         return;
     }
-    m_settings.setExportDirectory(targetDir);
 
     QStringList names;
     for (const MachiningZoneRecord& record : records) {
@@ -274,20 +497,29 @@ void MachiningZones::startExport(const QList<qint64>& zoneIds, const QUrl& folde
     }
     const QList<ExportFolderPlan> plans = PlanExportFolders(targetDir, names);
     QList<ExportZone> zones;
+    PartExtraction extraction;
     for (qsizetype i = 0; i < records.size(); ++i) {
         const MachiningZoneRecord& record = records[i];
         ExportZone zone{record.name, record.process, record.material, plans[i].folderName, {}};
         for (const MachiningItemRecord& registered : std::as_const(m_items)) {
-            const FileRecord* file = registered.zoneId == record.id ? m_library.findFile(registered.fileId) : nullptr;
-            if (!file) {
+            if (registered.zoneId != record.id) {
                 continue;
             }
-            ExportItem item = exportItemOf(*file);
+            const FileRecord* file = m_library.findFile(registered.fileId);
+            ExportItem item; // 没有源文件的会被跳过，并记进 skippedItems
             if (registered.partIndex >= 0) {
-                // 还不能把零件从装配体里拆出来：没有源文件的会被跳过，并记进 skippedItems
-                item = ExportItem();
-                item.name = registered.partName;
-                item.origin = file->name;
+                item.name = PartDisplayName(registered.partName);
+                item.extension = QStringLiteral(".step");
+                item.sizeText = SizeText(registered.size);
+                if (file) {
+                    item.origin = file->name;
+                    extraction.add(zones.size(), zone.items.size(), *file,
+                                   m_library.store()->paths().storedFile(file->hash), registered);
+                }
+            } else if (file) {
+                item = exportItemOf(*file);
+            } else {
+                item.name = QStringLiteral("已删除的文件");
             }
             item.quantity = registered.quantity;
             item.note = registered.note;
@@ -295,10 +527,31 @@ void MachiningZones::startExport(const QList<qint64>& zoneIds, const QUrl& folde
         }
         zones.append(zone);
     }
+    // 内核读 STEP 时用到全局变量，不能同时读两个
+    if (!extraction.assemblies.empty() && m_document.state() == StepDocument::Loading) {
+        setErrorText(QStringLiteral("正在读入模型，读完后再导出装配体里的零件"));
+        return;
+    }
+    m_settings.setExportDirectory(targetDir);
     runExport(QStringLiteral("zones"), targetDir,
-              [targetDir, zones, date = QDate::currentDate()](const std::atomic<bool>& cancelRequested,
-                                                              const ExportProgressCallback& onProgress) {
-                  return ExportZones(targetDir, zones, date, cancelRequested, onProgress);
+              [targetDir, zones, extraction, date = QDate::currentDate()](const std::atomic<bool>& cancelRequested,
+                                                                          const ExportStatusCallback& report) mutable {
+                  if (extraction.assemblies.empty()) {
+                      return ExportZones(targetDir, zones, date, cancelRequested, CopyProgress(report));
+                  }
+                  const PowerThrottlingDisabler fullSpeed; // 只在这里用：它不能嵌套，而这时不会同时在读入模型
+                  // 先拆到临时文件夹，再和文件库的文件一样复制。离开这里时（包括取消和出错）连同内容一起删掉
+                  const QTemporaryDir directory;
+                  if (!directory.isValid()) {
+                      throw std::runtime_error(
+                          QStringLiteral("无法建立临时文件夹：%1").arg(directory.errorString()).toStdString());
+                  }
+                  ExtractParts(extraction, zones, directory.path(), cancelRequested,
+                               [&report](double progress, const QString& status) {
+                                   report(kReadAssembliesShare * progress, status);
+                               });
+                  return ExportZones(targetDir, zones, date, cancelRequested,
+                                     CopyProgress(report, kReadAssembliesShare));
               });
 }
 
@@ -323,14 +576,14 @@ void MachiningZones::exportFiles(const QList<qint64>& fileIds, const QUrl& targe
     if (fileIds.size() == 1) {
         runExport(QStringLiteral("files"), QFileInfo(targetPath).absolutePath(),
                   [targetPath, source = items.first().sourceFile](const std::atomic<bool>& cancelRequested,
-                                                                  const ExportProgressCallback& onProgress) {
-                      return ExportOneFile(targetPath, source, cancelRequested, onProgress);
+                                                                  const ExportStatusCallback& report) {
+                      return ExportOneFile(targetPath, source, cancelRequested, CopyProgress(report));
                   });
     } else {
         runExport(QStringLiteral("files"), targetPath,
                   [targetPath, items](const std::atomic<bool>& cancelRequested,
-                                      const ExportProgressCallback& onProgress) {
-                      return ExportFilesTo(targetPath, items, cancelRequested, onProgress);
+                                      const ExportStatusCallback& report) {
+                      return ExportFilesTo(targetPath, items, cancelRequested, CopyProgress(report));
                   });
     }
 }
@@ -445,7 +698,7 @@ void MachiningZones::refreshRows()
             row.key = item.id;
             row.zoneId = zone.id;
             row.isPart = item.partIndex >= 0;
-            row.name = row.isPart ? item.partName : fileName;
+            row.name = row.isPart ? PartDisplayName(item.partName) : fileName;
             row.origin = row.isPart ? fileName : QString();
             row.quantity = item.quantity;
             row.note = item.note;
@@ -499,7 +752,7 @@ ExportItem MachiningZones::exportItemOf(const FileRecord& file) const
     item.name = file.name.left(extensionStart);
     item.extension = file.name.mid(extensionStart);
     item.sourceFile = paths.storedFile(file.hash);
-    item.sizeText = SizeText(paths.modelCacheFile(file.hash));
+    item.sizeText = FileSizeText(paths.modelCacheFile(file.hash));
     return item;
 }
 
@@ -513,20 +766,24 @@ void MachiningZones::runExport(const QString& kind, const QString& targetDir, Ex
     m_exportStatus = QStringLiteral("正在准备导出");
 
     // 析构函数会等线程结束，所以线程里可以直接向本对象投递
-    const auto sendProgress = [this, sent = -1.0, sentFile = QString()](const ExportProgress& progress) mutable {
-        const double fraction =
-            progress.totalBytes > 0 ? qBound(0.0, double(progress.doneBytes) / double(progress.totalBytes), 1.0) : 0.0;
-        if (fraction - sent < kProgressStep && progress.currentFile == sentFile) {
+    // CopyProgress 会复制它，所以记住的内容放在外面
+    struct Sent {
+        double progress = -1.0;
+        QString status;
+    };
+    const auto sendProgress = [this, sent = std::make_shared<Sent>()](double progress, const QString& status) {
+        if (progress - sent->progress < kProgressStep && status == sent->status) {
             return;
         }
-        sent = fraction;
-        sentFile = progress.currentFile;
+        *sent = {progress, status};
         QMetaObject::invokeMethod(
-            this, [this, fraction, file = sentFile] { showExportProgress(fraction, file); }, Qt::QueuedConnection);
+            this, [this, progress, status] { showExportProgress(progress, status); }, Qt::QueuedConnection);
     };
     m_exportWorker = QThread::create([job, sendProgress, task = std::move(task)] {
         try {
             job->result = task(job->cancelRequested, sendProgress);
+        } catch (const LoadCancelled&) {
+            job->result.cancelled = true;
         } catch (const std::bad_alloc&) {
             job->errorText = QStringLiteral("内存不足");
         } catch (const std::exception& error) {
@@ -535,6 +792,7 @@ void MachiningZones::runExport(const QString& kind, const QString& targetDir, Ex
             job->errorText = QStringLiteral("发生未知错误");
         }
     });
+    m_exportWorker->setStackSize(kExportStackBytes);
     // 与进度排在同一个事件队列里，所以在最后一次进度之后处理
     connect(m_exportWorker, &QThread::finished, this, [this, job] { finishExport(*job); });
     connect(m_exportWorker, &QThread::finished, m_exportWorker, &QObject::deleteLater);
@@ -542,10 +800,10 @@ void MachiningZones::runExport(const QString& kind, const QString& targetDir, Ex
     emit exportStateChanged();
 }
 
-void MachiningZones::showExportProgress(double progress, const QString& fileName)
+void MachiningZones::showExportProgress(double progress, const QString& status)
 {
     m_exportProgress = progress;
-    m_exportStatus = QStringLiteral("正在复制 %1").arg(fileName);
+    m_exportStatus = status;
     emit exportStateChanged();
 }
 
@@ -557,6 +815,13 @@ void MachiningZones::finishExport(const ExportJob& job)
     emit exportStateChanged();
 
     const ExportResult& result = job.result;
+    QVariantList skippedItems;
+    for (const SkippedExportItem& item : result.skippedItems) {
+        skippedItems.append(QVariantMap{{QStringLiteral("zoneName"), item.zoneName},
+                                        {QStringLiteral("name"), item.name},
+                                        {QStringLiteral("origin"), item.origin},
+                                        {QStringLiteral("reason"), SkipReasonName(item.reason)}});
+    }
     emit exportFinished({{QStringLiteral("kind"), job.kind},
                          {QStringLiteral("cancelled"), result.cancelled},
                          {QStringLiteral("error"), job.errorText},
@@ -564,6 +829,6 @@ void MachiningZones::finishExport(const ExportJob& job)
                          {QStringLiteral("folders"), result.folders},
                          {QStringLiteral("stepFileCount"), result.stepFileCount},
                          {QStringLiteral("bomCount"), int(result.folders.size())}, // 每个文件夹里一张
-                         {QStringLiteral("skippedItems"), result.skippedItems},
+                         {QStringLiteral("skippedItems"), skippedItems},
                          {QStringLiteral("emptyZones"), result.emptyZones}});
 }

@@ -13,7 +13,7 @@ ApplicationWindow {
     property int viewedFileId: 0 // 正在查看的文件，0 = 没有
     property string viewedFileName
     property bool viewing: false // 显示查看页
-    property int pendingFileId: 0 // 读入别的文件时交来的文件，等那次读入停下再打开；0 = 没有
+    property int pendingFileId: 0 // 读入别的文件或导出时交来的文件，等那次读入停下或导出结束再打开；0 = 没有
     readonly property Item pageArea: page // 手机上弹窗按它摆，不按窗口摆
     // 只用于自检：在电脑上模拟手机的状态栏、导航条和挖孔，由 main.cpp 的 --safe-margins 给出
     property real simulatedSafeTop: 0
@@ -23,12 +23,19 @@ ApplicationWindow {
 
     // main.cpp 按名称调用，参数不能加类型
     function openLibraryFile(fileId) {
+        // 导出装配体里的零件时内核正在读装配体，不能同时读入模型。复制文件很快，不必分开对待
+        if (machining.exporting) {
+            pendingFileId = fileId
+            return
+        }
         if (document.state === StepDocument.Loading) {
             // 读入途中又从别的应用交来一个文件：用户要看的是新的这个，不等原来的读完。
             // 同一个文件再交来一次（比如连点了两下）就不必重来
             if (fileId !== viewedFileId) {
                 pendingFileId = fileId
                 document.cancel()
+            } else {
+                pendingFileId = 0 // 导出期间记下的就是正在读的这个，读完不必再打开一遍
             }
             return
         }
@@ -105,6 +112,13 @@ ApplicationWindow {
         target: window.document
         function onChanged() {
             if (window.pendingFileId !== 0 && window.document.state !== StepDocument.Loading)
+                window.openLibraryFile(window.pendingFileId)
+        }
+    }
+    Connections {
+        target: window.machining
+        function onExportStateChanged() {
+            if (window.pendingFileId !== 0 && !window.machining.exporting)
                 window.openLibraryFile(window.pendingFileId)
         }
     }

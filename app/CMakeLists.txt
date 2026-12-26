@@ -1,6 +1,6 @@
 # 界面程序，Windows 和安卓共用。只通过 core/model_loader.h（连同它包含的 core/mesh_data.h、
-# core/part_geometry.h）、core/model_cache.h、core/model_picking.h 和 core/measurement.h 使用内核，
-# 文件库的存取在 library/ 里
+# core/part_geometry.h）、core/model_cache.h、core/model_picking.h、core/measurement.h 和 core/part_export.h
+# 使用内核，文件库的存取在 library/ 里
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(step_viewer main.cpp)
@@ -12,6 +12,7 @@ qt_add_qml_module(step_viewer
         qml/Main.qml
         qml/Theme.qml
         qml/ActionButton.qml
+        qml/AddToZoneMenu.qml
         qml/AppDialog.qml
         qml/AppIcon.qml
         qml/AppText.qml

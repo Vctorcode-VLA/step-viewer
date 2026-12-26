@@ -352,12 +352,20 @@ void CheckMissingSources()
     const QString gone = sources + QStringLiteral("/gone");
     WriteBytes(present, "data");
 
+    ExportItem mismatched = Item(QStringLiteral("d"), QString()); // 装配体里没有拆出来的零件
+    mismatched.origin = QStringLiteral("总装.step");
+    mismatched.skipReason = ExportSkipReason::PartNotFound;
+
     const ExportResult result =
         Export(target, {Zone(QStringLiteral("甲"), {Item(QStringLiteral("a"), present), Item(QStringLiteral("b"), gone),
                                                    Item(QStringLiteral("c"), present)}),
-                        Zone(QStringLiteral("乙"), {Item(QStringLiteral("d"), gone)})});
+                        Zone(QStringLiteral("乙"), {mismatched})});
 
-    ExpectEqual(result.skippedItems.join(QLatin1Char('\n')), QStringLiteral("甲：b\n乙：d"), "跳过的项不对");
+    QStringList skipped;
+    for (const SkippedExportItem& item : result.skippedItems) {
+        skipped.append(QStringLiteral("%1|%2|%3|%4").arg(item.zoneName, item.name, item.origin).arg(int(item.reason)));
+    }
+    ExpectEqual(skipped.join(QLatin1Char('\n')), QStringLiteral("甲|b||0\n乙|d|总装.step|1"), "跳过的项或原因不对");
     ExpectEqual(result.emptyZones.join(QLatin1Char('\n')), QStringLiteral("乙"), "空加工区不对");
     Expect(Entries(target) == QStringList{QStringLiteral("甲")}, "没有可导出零件的加工区建了文件夹");
 

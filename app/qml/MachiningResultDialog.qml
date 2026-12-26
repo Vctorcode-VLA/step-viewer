@@ -11,6 +11,17 @@ AppDialog {
     property var warnings: []
     property string folder // 空字符串时没有可以打开的
 
+    // item 是 skippedItems 的一项
+    function skippedText(item) {
+        const name = item.zoneName.length > 0 ? `“${item.zoneName}”里的“${item.name}”` : `“${item.name}”`
+        if (item.reason === "mismatch")
+            return `${name}与登记时的名称或外形尺寸对不上。请打开“${item.origin}”，把它重新放入一次。`
+        if (item.reason === "failed")
+            return `${name}没能写成 STEP 文件，请再导出一次。仍然不行时，说明这个零件的几何写不出来。`
+        return item.origin.length > 0 ? `${name}没有导出：它所属的文件“${item.origin}”找不到了。`
+                                      : `${name}没有导出：它的文件找不到了。`
+    }
+
     // result 见 MachiningZones 的 exportFinished
     function show(result) {
         if (result.error.length > 0) {
@@ -27,9 +38,12 @@ AppDialog {
         else
             title = `已导出 ${count} 个文件` + (skipped > 0 ? `，有 ${skipped} 个没有导出` : "")
         message = count === 0 ? ""
+                  : forZones && skipped > 0
+                    ? `其余 ${result.stepFileCount} 个 STEP 文件和 ${result.bomCount} 张 BOM 表已经导出，在 ${result.targetDir}。`
+                      + `BOM 表里没有写${skipped === 1 ? "这个" : "这些"}零件。`
                   : forZones ? `${result.stepFileCount} 个 STEP 文件，${result.bomCount} 张 BOM 表，在 ${result.targetDir}。`
                              : `在 ${result.targetDir}。`
-        warnings = result.skippedItems.map(item => `${item} 的文件找不到了`)
+        warnings = result.skippedItems.map(skippedText)
                          .concat(result.emptyZones.map(name => `“${name}”没有可以导出的零件，没有建文件夹`))
         folder = count === 0 ? "" : result.targetDir
         open()

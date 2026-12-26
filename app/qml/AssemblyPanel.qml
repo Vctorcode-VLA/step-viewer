@@ -13,6 +13,7 @@ Rectangle {
     readonly property string searchTerm: assembly.searchText.trim()
     signal interacted() // 在面板上操作，焦点应离开搜索框
     signal menuRequested(Item item, real x, real y) // 位置是 item 里的坐标
+    signal dragStarted(int node, string name, DragHandler handler)
 
     function focusSearch() {
         search.focusInput()
@@ -56,14 +57,25 @@ Rectangle {
         }
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        acceptedButtons: Qt.NoButton // 按住左键拖动的是零件。滚轮、滚动条和触摸滑动照常滚动
         model: root.assembly.rows
         ScrollBar.vertical: ScrollThumb {}
 
         delegate: AssemblyTreeRow {
+            id: row
+
             width: list.width - Theme.space6
             assembly: root.assembly
             onMenuRequested: (item, x, y) => root.menuRequested(item, x, y)
             onInteracted: root.interacted()
+
+            FileDragHandler {
+                id: dragHandler
+                onActiveChanged: {
+                    if (active)
+                        root.dragStarted(row.node, row.model.name, dragHandler)
+                }
+            }
         }
 
         // 行自己会通知，这里管行以外的空白处

@@ -19,7 +19,8 @@ Item {
     // 正拖到哪一行上。同一个加工区的各行一起变样子
     property Item dropRow: null
     readonly property int dropZoneId: dropRow?.zoneId ?? 0
-    readonly property int dropFileCount: dropRow?.draggedFileCount ?? 0
+    readonly property string dropText: dropRow?.draggedText ?? ""
+    readonly property var dropKeys: ["step-viewer/library-files", "step-viewer/assembly-parts"]
 
     // 把焦点交还给页面。正在改的数量或备注由此提交
     function returnFocus() {
@@ -52,11 +53,11 @@ Item {
         id: newZoneDropArea
         anchors.fill: parent
         enabled: panel.machining.zoneCount === 0
-        keys: ["step-viewer/library-files"]
+        keys: panel.dropKeys
         onDropped: drop => {
-            const fileIds = drop.source.fileIds.slice()
+            const { addToZone, items } = drop.source
             drop.accept()
-            Qt.callLater(panel.dialogs.newZone, fileIds) // 等拖动结束再打开对话框
+            Qt.callLater(panel.dialogs.newZoneThen, zoneId => addToZone(zoneId, items)) // 等拖动结束再打开对话框
         }
     }
 
@@ -155,7 +156,10 @@ Item {
             required property string note
             required property url thumbnailUrl
             readonly property bool isTarget: panel.dropZoneId === zoneId
-            readonly property int draggedFileCount: dropArea.drag.source?.fileIds?.length ?? 0
+            readonly property string draggedText: {
+                const source = dropArea.drag.source
+                return source ? `${source.items.length} ${source.unit}` : ""
+            }
 
             width: list.width
             height: card.height + (isLastInZone ? Theme.space10 : 0) // 卡片之间的间距
@@ -163,7 +167,7 @@ Item {
             DropArea {
                 id: dropArea
                 anchors.fill: card
-                keys: ["step-viewer/library-files"]
+                keys: panel.dropKeys
                 onContainsDragChanged: {
                     if (containsDrag)
                         panel.dropRow = row
@@ -172,7 +176,7 @@ Item {
                 }
                 onDropped: drop => {
                     drop.accept()
-                    panel.machining.addFiles(row.zoneId, drop.source.fileIds)
+                    drop.source.addToZone(row.zoneId, drop.source.items)
                 }
             }
 
@@ -211,7 +215,7 @@ Item {
 
                 MachiningZoneTitle {
                     zone: row
-                    dropFileCount: row.isTarget ? panel.dropFileCount : 0
+                    dropText: row.isTarget ? panel.dropText : ""
                     onToggled: {
                         panel.returnFocus()
                         panel.machining.toggleExpanded(row.zoneId)
