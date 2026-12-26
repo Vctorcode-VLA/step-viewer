@@ -1,6 +1,7 @@
 // 读入结果的缓存文件：再次打开同一个文件时不必重新解析。不依赖 OpenCASCADE。
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -20,6 +21,10 @@ void WriteModelCache(const LoadedModel& model, const std::filesystem::path& cach
 
 // 读缓存。文件不存在、格式号不符、内容不完整或自相矛盾时返回空，不抛出异常（内存不足除外）。
 std::optional<LoadedModel> ReadModelCache(const std::filesystem::path& cacheFile);
+
+// 只读文件头，取整个模型的包围盒（LoadedModel::bbox：xmin ymin zmin xmax ymax zmax），不核对后面的内容。
+// 文件不存在、不是缓存文件、格式号不符或长度不够时返回空。
+std::optional<std::array<double, 6>> ReadModelCacheBounds(const std::filesystem::path& cacheFile);
 
 // 删除目录里残留的临时文件（写到一半时进程被结束会留下）。目录不存在或删不掉都忽略。
 void RemoveStaleCacheTempFiles(const std::filesystem::path& cacheDirectory);

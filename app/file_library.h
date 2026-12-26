@@ -68,6 +68,11 @@ public:
     QString errorText() const { return m_errorText; }
     QString noticeText() const { return m_noticeText; }
 
+    // 以下三个给 MachiningZones 用。返回的指针在下次重读记录之前有效
+    LibraryStore* store() { return m_store.get(); } // 不可用时为空
+    const FileRecord* findFile(qint64 id) const;    // 没有时为空
+    QUrl thumbnailUrl(const FileRecord& file) const; // 没有缩略图时为空
+
     // 切换位置，同时结束搜索，并在树上展开它的各级上级
     Q_INVOKABLE void openFolder(qint64 id);
     Q_INVOKABLE void toggleExpanded(qint64 id);
@@ -85,6 +90,9 @@ public:
     Q_INVOKABLE bool renameFile(qint64 id, const QString& baseName); // 扩展名保持不变
     Q_INVOKABLE bool moveFile(qint64 id, qint64 folderId);
     Q_INVOKABLE bool deleteFile(qint64 id);
+    // 一次处理多个文件（文件库的多选）。中途出错时前面的已经生效，原因在 errorText 里
+    Q_INVOKABLE bool moveFiles(const QList<qint64>& ids, qint64 folderId);
+    Q_INVOKABLE bool deleteFiles(const QList<qint64>& ids);
     Q_INVOKABLE bool clearModelCache();
 
     // 全部文件夹，按树的先序排列，不受树上展开状态影响。每项有 folderId、name、depth 和 fileCount
@@ -97,6 +105,8 @@ public:
     Q_INVOKABLE void thumbnailSaved(const QString& pngFile);
     // 文件是否在 files 当前列出的范围里
     Q_INVOKABLE bool isListed(qint64 id) const { return m_files.contains(id); }
+    // files 当前列出的、已经在库里的文件，按显示的顺序。用于按住 Shift 选一段
+    Q_INVOKABLE QList<qint64> listedFileIds() const;
 
     Q_INVOKABLE void refreshUsage();
     Q_INVOKABLE void clearError();
@@ -104,6 +114,7 @@ public:
     Q_INVOKABLE QString formatSize(qint64 bytes) const { return FormatSize(bytes); }
 
 signals:
+    void recordsChanged(); // 文件夹、文件的记录或缩略图变了，列表已经刷新
     void currentFolderChanged();
     void searchTextChanged();
     void usageChanged();
@@ -128,7 +139,6 @@ private:
     void loadRecords(); // 出错时抛异常，原有的记录不变
     void refreshAll();
     void refreshFiles();
-    const FileRecord* findFile(qint64 id) const;
     const FolderRecord* findFolder(qint64 id) const;
     QList<const FolderRecord*> pathTo(qint64 folderId) const; // 从顶层到这个文件夹
     void setErrorText(const QString& text);

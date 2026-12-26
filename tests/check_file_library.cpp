@@ -10,6 +10,8 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QVariant>
 
 #include "library/file_import.h"
@@ -281,6 +283,214 @@ void CheckFailedImportLeavesNothing()
     ExpectEqual(FileCount(filesDir), qsizetype(0), "源文件不存在时 files 下的文件数");
 }
 
+template <typename Action>
+void ExpectRejected(Action action, const char* what)
+{
+    bool isRejected = false;
+    try {
+        action();
+    } catch (const std::runtime_error&) {
+        isRejected = true;
+    }
+    Expect(isRejected, what);
+}
+
+QStringList OptionNames(MachiningStore& machining, MachiningOptionKind kind)
+{
+    QStringList names;
+    for (const MachiningOptionRecord& option : machining.options()) {
+        if (option.kind == kind) {
+            names.append(option.name);
+        }
+    }
+    return names;
+}
+
+void CheckMachiningPersists()
+{
+    const QString dataDir = DataDir("加工区保存");
+    qint64 firstZone = 0;
+    qint64 secondZone = 0;
+    qint64 fileId = 0;
+    {
+        LibraryStore store(dataDir);
+        MachiningStore& machining = store.machining();
+        fileId = Import(store, 0).id;
+        firstZone = machining.createZone(QStringLiteral("一号区"), {}, {});
+        secondZone = machining.createZone(QStringLiteral("二号区"), QStringLiteral("钣金"), QStringLiteral("PLA"));
+        const qint64 doomedZone = machining.createZone(QStringLiteral("待删区"), {}, {});
+        machining.updateZone(firstZone, QStringLiteral(" 改名区 "), QStringLiteral("CNC 加工"),
+                             QStringLiteral("铝 6061"));
+        machining.deleteZone(doomedZone);
+
+        ExpectEqual(machining.addFiles(firstZone, {fileId}), 1, "登记整个文件的条数");
+        ExpectEqual(machining.addParts(firstZone, fileId, {{2, QStringLiteral("底板"), {10.5, 20, 3}, 6}}), 1,
+                    "登记零件的条数");
+        ExpectEqual(machining.addFiles(secondZone, {fileId}), 1, "登记到第二个区的条数");
+        const qint64 partItem = machining.items().at(1).id;
+        machining.setQuantity(partItem, 4);
+        machining.setNote(partItem, QStringLiteral(" 倒角\r\n去毛刺 "));
+        machining.removeItem(machining.items().at(2).id);
+
+        const qint64 added = machining.addOption(MachiningOptionKind::Process, QStringLiteral("车削"));
+        machining.renameOption(added, QStringLiteral("铣削"));
+        machining.deleteOption(machining.options().first().id);
+    }
+    LibraryStore store(dataDir);
+    MachiningStore& machining = store.machining();
+    const QList<MachiningZoneRecord> zones = machining.zones();
+    ExpectEqual(zones.size(), qsizetype(2), "加工区数");
+    ExpectEqual(zones.at(0).id, firstZone, "第一个加工区");
+    ExpectEqual(zones.at(0).name, QStringLiteral("改名区"), "加工区名称");
+    ExpectEqual(zones.at(0).process, QStringLiteral("CNC 加工"), "加工区工艺");
+    ExpectEqual(zones.at(0).material, QStringLiteral("铝 6061"), "加工区材料");
+    ExpectEqual(zones.at(1).id, secondZone, "第二个加工区");
+
+    const QList<MachiningItemRecord> items = machining.items();
+    ExpectEqual(items.size(), qsizetype(2), "登记条数");
+    ExpectEqual(items.at(0).partIndex, -1, "整个文件的零件序号");
+    ExpectEqual(items.at(0).quantity, 1, "默认数量");
+    const MachiningItemRecord& part = items.at(1);
+    ExpectEqual(part.zoneId, firstZone, "零件登记的加工区");
+    ExpectEqual(part.fileId, fileId, "零件登记的文件");
+    ExpectEqual(part.partIndex, 2, "零件序号");
+    ExpectEqual(part.partName, QStringLiteral("底板"), "零件名称");
+    Expect(part.size == std::array<double, 3>{10.5, 20, 3}, "零件尺寸");
+    ExpectEqual(part.faceCount, 6, "面数");
+    ExpectEqual(part.quantity, 4, "数量");
+    ExpectEqual(part.note, QStringLiteral("倒角 去毛刺"), "备注");
+
+    ExpectEqual(OptionNames(machining, MachiningOptionKind::Process).join(QLatin1Char('|')),
+                QStringLiteral("钣金|激光切割|3D 打印|铣削"), "工艺清单");
+    ExpectEqual(OptionNames(machining, MachiningOptionKind::Material).size(), qsizetype(6), "材料清单项数");
+}
+
+void CheckMachiningNoDuplicateItems()
+{
+    LibraryStore store(DataDir("加工区重复登记"));
+    MachiningStore& machining = store.machining();
+    const qint64 fileId = Import(store, 0).id;
+    const qint64 zoneId = machining.createZone(QStringLiteral("一号区"), {}, {});
+    const QList<MachiningPart> parts = {{0, QStringLiteral("底板"), {1, 2, 3}, 6}};
+    machining.addFiles(zoneId, {fileId});
+    machining.addParts(zoneId, fileId, parts);
+    for (const MachiningItemRecord& item : machining.items()) {
+        machining.setQuantity(item.id, 5);
+        machining.setNote(item.id, QStringLiteral("原备注"));
+    }
+
+    ExpectEqual(machining.addFiles(zoneId, {fileId}), 0, "重复放入文件新增的条数");
+    ExpectEqual(machining.addParts(zoneId, fileId, parts), 0, "重复放入零件新增的条数");
+    ExpectEqual(machining.items().size(), qsizetype(2), "登记条数");
+    for (const MachiningItemRecord& item : machining.items()) {
+        ExpectEqual(item.quantity, 5, "原来的数量");
+        ExpectEqual(item.note, QStringLiteral("原备注"), "原来的备注");
+    }
+    const qint64 otherZone = machining.createZone(QStringLiteral("二号区"), {}, {});
+    ExpectEqual(machining.addFiles(otherZone, {fileId}), 1, "放进另一个加工区的条数");
+}
+
+void CheckMachiningCascade()
+{
+    LibraryStore store(DataDir("加工区级联删除"));
+    MachiningStore& machining = store.machining();
+    const qint64 fileId = Import(store, 0).id;
+    const qint64 firstZone = machining.createZone(QStringLiteral("一号区"), {}, {});
+    const qint64 secondZone = machining.createZone(QStringLiteral("二号区"), {}, {});
+    machining.addFiles(firstZone, {fileId});
+    machining.addParts(firstZone, fileId, {{0, QStringLiteral("底板"), {1, 2, 3}, 6}});
+    machining.addFiles(secondZone, {fileId});
+    ExpectEqual(machining.zoneCountOfFile(fileId), 2, "删除前文件所在的加工区数");
+
+    machining.deleteZone(firstZone);
+    ExpectEqual(machining.items().size(), qsizetype(1), "删除加工区后的登记条数");
+    ExpectEqual(machining.zoneCountOfFile(fileId), 1, "删除加工区后文件所在的加工区数");
+
+    store.deleteFile(fileId);
+    ExpectEqual(machining.items().size(), qsizetype(0), "删除文件后的登记条数");
+    ExpectEqual(machining.zoneCountOfFile(fileId), 0, "删除文件后文件所在的加工区数");
+}
+
+// 绕过 LibraryStore 直接改数据库文件
+void RunSql(const QString& databaseFile, const QStringList& statements, QVariant* result = nullptr)
+{
+    const QString connectionName = QStringLiteral("check_raw");
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(databaseFile);
+        Expect(database.open(), "打开数据库");
+        for (const QString& statement : statements) {
+            QSqlQuery query(database);
+            Expect(query.exec(statement), "执行 SQL");
+            if (result && query.next()) {
+                *result = query.value(0);
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
+// 1.1.0 留下的数据库没有加工区的三张表
+void CheckMachiningUpgradesOldDatabase()
+{
+    const QString dataDir = DataDir("加工区老数据库");
+    QString databaseFile;
+    qint64 fileId = 0;
+    {
+        LibraryStore store(dataDir);
+        databaseFile = store.paths().databaseFile;
+        fileId = Import(store, 0).id;
+    }
+    RunSql(databaseFile, {QStringLiteral("DROP TABLE machining_items"), QStringLiteral("DROP TABLE machining_zones"),
+                          QStringLiteral("DROP TABLE machining_options")});
+    {
+        LibraryStore store(dataDir);
+        MachiningStore& machining = store.machining();
+        ExpectEqual(store.files().size(), qsizetype(1), "原有的文件");
+        ExpectEqual(OptionNames(machining, MachiningOptionKind::Process).size(), qsizetype(4), "自带工艺数");
+        ExpectEqual(OptionNames(machining, MachiningOptionKind::Material).size(), qsizetype(6), "自带材料数");
+        const qint64 zoneId = machining.createZone(QStringLiteral("一号区"), {}, {});
+        ExpectEqual(machining.addFiles(zoneId, {fileId}), 1, "补表后登记的条数");
+    }
+    QVariant version;
+    RunSql(databaseFile, {QStringLiteral("PRAGMA user_version")}, &version);
+    ExpectEqual(version.toInt(), 1, "数据库版本号");
+}
+
+void CheckMachiningDefaultsOnlyOnce()
+{
+    const QString dataDir = DataDir("加工区清单只放一次");
+    {
+        LibraryStore store(dataDir);
+        for (const MachiningOptionRecord& option : store.machining().options()) {
+            store.machining().deleteOption(option.id);
+        }
+    }
+    LibraryStore store(dataDir);
+    ExpectEqual(store.machining().options().size(), qsizetype(0), "删光后重新打开的清单项数");
+}
+
+void CheckMachiningNameAndQuantityRules()
+{
+    LibraryStore store(DataDir("加工区名称规则"));
+    MachiningStore& machining = store.machining();
+    const qint64 zoneId = machining.createZone(QStringLiteral("Zone A"), {}, {});
+    const qint64 otherZone = machining.createZone(QStringLiteral("Zone B"), {}, {});
+    ExpectRejected([&] { machining.createZone(QStringLiteral(" zone a "), {}, {}); }, "重名的加工区应被拒绝");
+    ExpectRejected([&] { machining.updateZone(otherZone, QStringLiteral("ZONE A"), {}, {}); },
+                   "改成重名应被拒绝");
+    ExpectRejected([&] { machining.createZone(QStringLiteral("  "), {}, {}); }, "空名应被拒绝");
+    ExpectRejected([&] { machining.addOption(MachiningOptionKind::Material, QStringLiteral("pla")); },
+                   "清单重名应被拒绝");
+    machining.updateZone(zoneId, QStringLiteral("zone a"), {}, {});
+
+    machining.addFiles(zoneId, {Import(store, 0).id});
+    const qint64 itemId = machining.items().first().id;
+    ExpectRejected([&] { machining.setQuantity(itemId, 0); }, "数量 0 应被拒绝");
+    ExpectRejected([&] { machining.setQuantity(itemId, 10000); }, "数量 10000 应被拒绝");
+    ExpectEqual(machining.items().first().quantity, 1, "被拒绝后的数量");
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -312,6 +522,12 @@ int main(int argc, char* argv[])
         {"同级文件夹不能重名", CheckDuplicateFolderNames},
         {"清理缓存只删缓存", CheckClearModelCache},
         {"导入取消或失败不留临时文件", CheckFailedImportLeavesNothing},
+        {"加工区、登记和清单在重新打开后仍在", CheckMachiningPersists},
+        {"同一加工区不重复登记", CheckMachiningNoDuplicateItems},
+        {"删除文件或加工区时登记一并删除", CheckMachiningCascade},
+        {"老数据库补上加工区的表且版本号不变", CheckMachiningUpgradesOldDatabase},
+        {"自带清单只放一次", CheckMachiningDefaultsOnlyOnce},
+        {"加工区的名称和数量规则", CheckMachiningNameAndQuantityRules},
     };
     int failures = 0;
     for (const auto& check : checks) {

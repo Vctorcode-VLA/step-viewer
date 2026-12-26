@@ -1,4 +1,4 @@
-// 查看页：返回和文件信息、装配树、三维视图和浮在上面的控件、右键菜单、键盘操作
+// 查看页：返回和文件信息、装配树、三维视图和浮在上面的控件、加工区一栏、右键菜单、键盘操作
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,6 +11,8 @@ Item {
 
     required property StepDocument document
     required property FileLibrary library
+    required property MachiningZones machining
+    required property MachiningDialogs machiningDialogs
     property int fileId: 0
     property string fileName
     property bool leaving: false // 正在等读入取消完
@@ -19,7 +21,9 @@ Item {
     readonly property bool popupOpen: contextMenu.visible || hud.menuOpen
     // 选择、隐藏和撤回的键盘操作是否有效
     readonly property bool canEditSelection: visible && document.hasModel && !popupOpen
-                                             && !assemblyPanel.searchEditing && !sectionBar.editing
+                                             && !inputEditing
+    // 正在页面上的某个输入框里输入。页面的快捷键会先于输入框拿走回车、Esc、Tab 和方向键
+    readonly property bool inputEditing: assemblyPanel.searchEditing || sectionBar.editing || machiningPanel.editing
     signal backRequested()
 
     // 读入中要等它停下才能回到文件库
@@ -157,7 +161,7 @@ Item {
         AppText {
             id: nameText
             anchors { left: redoButton.right; leftMargin: Theme.space10; verticalCenter: parent.verticalCenter }
-            width: Math.min(implicitWidth, parent.width - x - Theme.space20)
+            width: Math.min(implicitWidth, machiningButton.x - x - Theme.space10)
             text: page.fileName
             elide: Text.ElideMiddle
             font.pixelSize: Theme.fontDoc
@@ -167,14 +171,22 @@ Item {
             anchors {
                 left: nameText.right
                 leftMargin: Theme.space12
-                right: parent.right
-                rightMargin: Theme.space20
+                right: machiningButton.left
+                rightMargin: Theme.space10
                 baseline: nameText.baseline
             }
             text: page.summary()
             elide: Text.ElideRight
             color: Theme.text3
             font.pixelSize: Theme.fontSmall
+        }
+        IconButton {
+            id: machiningButton
+            anchors { right: parent.right; rightMargin: Theme.space20; verticalCenter: parent.verticalCenter }
+            iconName: "panel-right"
+            engaged: AppSettings.machiningPanelVisible
+            tip: "加工区"
+            onClicked: AppSettings.machiningPanelVisible = !AppSettings.machiningPanelVisible
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -193,10 +205,19 @@ Item {
         onMenuRequested: (item, x, y) => page.showContextMenu(item, x, y, false)
     }
 
+    MachiningPanel {
+        id: machiningPanel
+        anchors { right: parent.right; top: toolbar.bottom; bottom: parent.bottom }
+        visible: AppSettings.machiningPanelVisible
+        headerHeight: Theme.machiningViewerHeaderHeight
+        machining: page.machining
+        dialogs: page.machiningDialogs
+    }
+
     Item {
         anchors {
             left: page.panelShown ? assemblyPanel.right : parent.left
-            right: parent.right
+            right: AppSettings.machiningPanelVisible ? machiningPanel.left : parent.right
             top: toolbar.bottom
             bottom: parent.bottom
         }
@@ -285,7 +306,7 @@ Item {
         }
 
         MeasurePanel {
-            // 在视图右上角；剖切条或孤立提示条伸进这一列时让到它下面
+            // 在视图右上角；工具条、剖切条或孤立提示条伸进这一列时让到它下面
             function topBelow(bar) {
                 return bar.visible && bar.x + bar.width > x - Theme.space8 ? bar.y + bar.height + Theme.space10
                                                                             : Theme.hudTop
@@ -293,7 +314,7 @@ Item {
 
             anchors {
                 top: parent.top
-                topMargin: Math.max(topBelow(sectionBar), topBelow(isolateBar))
+                topMargin: Math.max(topBelow(hud), topBelow(sectionBar), topBelow(isolateBar))
                 right: parent.right
                 rightMargin: Theme.hudTop
             }
@@ -410,7 +431,7 @@ Item {
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.keys
-            enabled: page.visible && page.document.hasModel && !assemblyPanel.searchEditing && !sectionBar.editing
+            enabled: page.visible && page.document.hasModel && !page.inputEditing
             onActivated: modelData.run()
         }
     }

@@ -11,6 +11,7 @@ AppDialog {
     required property FileLibrary library
     required property FolderNameDialog nameDialog
     property int fileId: 0
+    property var fileIds: [] // 一次移动多个文件时用（只用于电脑），空数组表示移动 fileId
     property int targetId: -1 // -1 = 还没选
     property var folders: []
     property var collapsed: ({})
@@ -41,11 +42,18 @@ AppDialog {
 
     function show(id) {
         fileId = id
+        fileIds = []
         targetId = -1
         collapsed = ({})
         folders = library.allFolders()
         title = `移动“${library.fileName(id)}”到`
         open()
+    }
+
+    function showMany(ids) {
+        show(0)
+        fileIds = ids
+        title = `移动 ${ids.length} 个文件到`
     }
 
     function toggle(id) {
@@ -57,7 +65,10 @@ AppDialog {
     onAccepted: {
         if (targetId < 0)
             return
-        library.moveFile(fileId, targetId)
+        if (fileIds.length > 0)
+            library.moveFiles(fileIds, targetId)
+        else
+            library.moveFile(fileId, targetId)
         close()
     }
 

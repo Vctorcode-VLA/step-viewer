@@ -504,6 +504,21 @@ std::optional<LoadedModel> ReadModelCache(const std::filesystem::path& cacheFile
     return model;
 }
 
+std::optional<std::array<double, 6>> ReadModelCacheBounds(const std::filesystem::path& cacheFile)
+{
+    std::ifstream file(cacheFile, std::ios::binary);
+    char magic[sizeof(kMagic)] = {};
+    Read(file, magic, sizeof(magic));
+    const auto format = ReadValue<std::uint32_t>(file);
+    if (!file || std::memcmp(magic, kMagic, sizeof(kMagic)) != 0 || format != kModelCacheFormat) {
+        return std::nullopt;
+    }
+    std::array<double, 6> bbox = {};
+    file.seekg(static_cast<std::streamoff>(kHeaderBytes - sizeof(bbox))); // 包围盒在头部的末尾
+    Read(file, bbox.data(), bbox.size());
+    return file ? std::optional(bbox) : std::nullopt;
+}
+
 void RemoveStaleCacheTempFiles(const std::filesystem::path& cacheDirectory)
 {
     std::error_code error;

@@ -25,8 +25,11 @@ qt_add_qml_module(step_viewer
         qml/DropShadow.qml
         qml/EmptyState.qml
         qml/FileCard.qml
+        qml/FileDragGhost.qml
+        qml/FileDragHandler.qml
         qml/FileListRow.qml
         qml/FileNameLabel.qml
+        qml/FileSelection.qml
         qml/FolderNameDialog.qml
         qml/FolderTile.qml
         qml/IconButton.qml
@@ -36,6 +39,15 @@ qt_add_qml_module(step_viewer
         qml/LibraryPage.qml
         qml/LibraryToolbar.qml
         qml/LoadingCard.qml
+        qml/MachiningDialogs.qml
+        qml/MachiningExportDialog.qml
+        qml/MachiningExportProgress.qml
+        qml/MachiningItemRow.qml
+        qml/MachiningOptionsDialog.qml
+        qml/MachiningPanel.qml
+        qml/MachiningResultDialog.qml
+        qml/MachiningZoneDialog.qml
+        qml/MachiningZoneTitle.qml
         qml/MeasureOverlay.qml
         qml/MeasurePanel.qml
         qml/MeasurePickLine.qml
@@ -73,6 +85,7 @@ qt_add_qml_module(step_viewer
         qml/SettingsDialog.qml
         qml/SideBar.qml
         qml/SideItem.qml
+        qml/SubmenuEntry.qml
         qml/ThinProgressBar.qml
         qml/UnavailablePage.qml
         qml/UsageBar.qml
@@ -85,6 +98,7 @@ qt_add_qml_module(step_viewer
         external_file_opener.cpp external_file_opener.h
         file_library.cpp file_library.h
         library_list_models.cpp library_list_models.h
+        machining_zones.cpp machining_zones.h
         measure_tool.cpp measure_tool.h
         model_renderer.cpp model_renderer.h
         model_viewport_item.cpp model_viewport_item.h

@@ -8,6 +8,7 @@ ApplicationWindow {
 
     required property StepDocument document
     required property FileLibrary library
+    required property MachiningZones machining
     required property ParseStats parseStats
     property int viewedFileId: 0 // 正在查看的文件，0 = 没有
     property string viewedFileName
@@ -65,7 +66,9 @@ ApplicationWindow {
 
     width: Theme.windowWidth
     height: Theme.windowHeight
+    // 加工区一栏开着时，中间一栏仍不窄于原来的下限
     minimumWidth: Theme.phone ? 0 : Theme.windowMinWidth
+                                    + (AppSettings.machiningPanelVisible ? Theme.machiningPanelWidth : 0)
     minimumHeight: Theme.phone ? 0 : Theme.windowMinHeight
     visible: true
     title: "STEP 查看器"
@@ -124,6 +127,8 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: window.library.available && !window.viewing
                     library: window.library
+                    machining: window.machining
+                    machiningDialogs: machiningDialogs
                     onOpenRequested: fileId => window.openLibraryFile(fileId)
                 }
                 ViewerPage {
@@ -133,7 +138,15 @@ ApplicationWindow {
                     library: window.library
                     fileId: window.viewedFileId
                     fileName: window.viewedFileName
+                    machining: window.machining
+                    machiningDialogs: machiningDialogs
                     onBackRequested: window.showLibrary()
+                }
+                MachiningDialogs {
+                    id: machiningDialogs
+                    anchors.fill: parent
+                    machining: window.machining
+                    library: window.library
                 }
             }
         }

@@ -17,6 +17,7 @@
 #include "app/app_settings.h"
 #include "app/external_file_opener.h"
 #include "app/file_library.h"
+#include "app/machining_zones.h"
 #include "app/model_viewport_item.h"
 #include "app/parse_stats.h"
 #include "app/step_document.h"
@@ -165,6 +166,7 @@ int main(int argc, char* argv[])
     AppSettings settings(dataDirectory, usePhoneLayout);
     const LibraryPaths paths(settings.dataDirectory());
     FileLibrary library(paths, &settings);
+    MachiningZones machining(library, settings);
     ExternalFileOpener opener(library);
     ParseStats parseStats(paths, usePhoneLayout);
     StepDocument document(paths, !parser.isSet(noCacheOption), parseStats);
@@ -172,6 +174,7 @@ int main(int argc, char* argv[])
     QVariantMap windowProperties = phoneWindow;
     windowProperties.insert(QStringLiteral("document"), QVariant::fromValue(&document));
     windowProperties.insert(QStringLiteral("library"), QVariant::fromValue(&library));
+    windowProperties.insert(QStringLiteral("machining"), QVariant::fromValue(&machining));
     windowProperties.insert(QStringLiteral("parseStats"), QVariant::fromValue(&parseStats));
     engine.setInitialProperties(windowProperties);
     engine.loadFromModule("StepViewer", "Main");
@@ -232,7 +235,9 @@ int main(int argc, char* argv[])
 
     const int exitCode = app.exec();
     if (document.state() == StepDocument::Loading) {
-        // 取消读入后也可能要等几秒才停下；直接结束进程，不析构仍在使用的对象
+        // 取消读入后也可能要等几秒才停下；直接结束进程，不析构仍在使用的对象。
+        // 正在进行的导出要先停下，免得留下半截的文件夹
+        machining.stopExport();
         std::_Exit(exitCode);
     }
     return exitCode;

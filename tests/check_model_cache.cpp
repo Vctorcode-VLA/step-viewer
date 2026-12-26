@@ -165,6 +165,11 @@ bool Check(const std::filesystem::path& directory)
         std::puts("错误：读回的模型与写入的不同");
         return false;
     }
+    if (ReadModelCacheBounds(cacheFile) != model.bbox
+        || ReadModelCacheBounds(cacheFile.parent_path() / "missing.stepcache")) {
+        std::puts("错误：只读包围盒的结果不对");
+        return false;
+    }
 
     const std::vector<char> original = ReadBytes(cacheFile);
     const std::filesystem::path damagedFile = cacheFile.parent_path() / "damaged.stepcache";

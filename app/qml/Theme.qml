@@ -215,6 +215,7 @@ QtObject {
     readonly property int separatorHeight: 20
 
     readonly property int sideWidth: 236
+    readonly property int machiningPanelWidth: 320 // 加工区一栏，只用于电脑
     readonly property int treeItemHeight: phone ? 48 : 32
     readonly property int treeIndent: 18
     readonly property int usageBarHeight: 6
@@ -240,6 +241,15 @@ QtObject {
     readonly property real thumbImageHeight: 0.82
     readonly property int cardMetaHeight: 56
     readonly property int cardProgressWidth: 120
+    readonly property int cardCheckSize: 20 // 只用于电脑：多选时卡片左上角的对勾标记
+    readonly property int cardCheckInset: 8
+    // 只用于电脑：拖动文件时跟着光标的示意块
+    readonly property int dragGhostWidth: 150
+    readonly property int dragGhostHeight: 44
+    readonly property int dragGhostOffset: 10 // 离光标多远
+    readonly property int dragGhostLayerOffset: 4 // 多个文件时后面每层错开多少
+    readonly property int dragGhostBadgeSize: 20
+    readonly property int dragGhostBadgeOverhang: 8
 
     readonly property int rowHeight: 44
     readonly property int rowHeadHeight: 34
@@ -352,6 +362,32 @@ QtObject {
     readonly property int axesLetterGap: 10 // 箭头尖到字母中心
     readonly property int axesOriginRadius: 3
     readonly property real axesOriginBorder: 1.5
+
+    // ------------------------------------------------------------ 加工区（只用于电脑）
+    readonly property int machiningViewerHeaderHeight: 44 // 查看页里这一栏头部的高；文件库页里与工具栏等高
+    readonly property int machiningFooterHeight: 36
+    readonly property int zoneTitleHeight: 36
+    readonly property int zoneTextIndent: 28 // 标签与加工区名称对齐
+    readonly property int zoneTagHeight: 20
+    readonly property int zoneDropBorder: 2 // 拖动经过时
+    readonly property var zoneHintDashes: [3, 3] // 虚线框的长度是线宽的倍数
+    readonly property int zoneHintPadding: 14
+    readonly property int zoneMenuWidth: 224
+    readonly property int machiningItemMinHeight: 46 // 放得下名称和一行小字，悬停时出现“添加备注”不改变行高
+    readonly property int machiningThumbWidth: 36
+    readonly property int machiningThumbHeight: 28
+    readonly property int machiningImageWidth: 30
+    readonly property int machiningImageHeight: 22
+    readonly property int quantityWidth: 44
+    readonly property int noteFieldHeight: 24
+    readonly property int machiningEmptyPadding: 28
+    readonly property int machiningDialogWidth: 640 // 清单和导出的核对
+    readonly property int optionColumnGap: 18
+    readonly property int optionRowHeight: 32
+    readonly property int exportRowHeight: 40
+    readonly property int exportNameWidth: 170
+    readonly property int tickSize: 18
+    readonly property real tickBorder: 1.5
 
     readonly property int hudTop: 14
     readonly property int loadingWidth: 440

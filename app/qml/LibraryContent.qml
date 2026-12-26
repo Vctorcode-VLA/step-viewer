@@ -9,15 +9,16 @@ Flickable {
     id: root
 
     required property FileLibrary library
-    property int selectedFileId: 0
+    property var selectedIds: []
     property int renamingFileId: 0
     readonly property bool searching: library.searchText.trim().length > 0
     readonly property bool isGrid: AppSettings.viewMode === "grid"
     readonly property int fileCount: isGrid ? gridRepeater.count : listRepeater.count
-    signal picked(int fileId)
+    signal picked(int fileId, int modifiers, bool forMenu)
     signal opened(int fileId)
     signal fileMenuRequested(int fileId, Item anchor)
     signal folderMenuRequested(int folderId, string name)
+    signal fileDragStarted(int fileId, url thumbnailUrl, DragHandler handler)
     signal renameCommitted(int fileId, string baseName)
     signal renameCancelled()
     signal backgroundClicked()
@@ -98,7 +99,8 @@ Flickable {
         SectionTitle {
             visible: root.searching || root.fileCount > 0
             title: root.searching ? "搜索结果" : "文件"
-            countText: root.fileCount
+            countText: root.selectedIds.length > 1 ? `${root.fileCount} · 已选 ${root.selectedIds.length}`
+                                                   : root.fileCount
         }
 
         // 列数随宽度变化，每张卡片不窄于 cardMinWidth
@@ -119,12 +121,13 @@ Flickable {
 
                 delegate: FileCard {
                     width: grid.cardWidth
-                    selectedFileId: root.selectedFileId
+                    selectedIds: root.selectedIds
                     renamingFileId: root.renamingFileId
                     searching: root.searching
-                    onPicked: fileId => root.picked(fileId)
+                    onPicked: (fileId, modifiers, forMenu) => root.picked(fileId, modifiers, forMenu)
                     onOpened: fileId => root.opened(fileId)
                     onMenuRequested: (fileId, anchor) => root.fileMenuRequested(fileId, anchor)
+                    onDragStarted: (fileId, thumbnailUrl, handler) => root.fileDragStarted(fileId, thumbnailUrl, handler)
                     onRenameCommitted: (fileId, baseName) => root.renameCommitted(fileId, baseName)
                     onRenameCancelled: root.renameCancelled()
                 }
@@ -190,12 +193,13 @@ Flickable {
 
                         width: listColumn.width
                         last: index === listRepeater.count - 1
-                        selectedFileId: root.selectedFileId
+                        selectedIds: root.selectedIds
                         renamingFileId: root.renamingFileId
                         searching: root.searching
-                        onPicked: fileId => root.picked(fileId)
+                        onPicked: (fileId, modifiers, forMenu) => root.picked(fileId, modifiers, forMenu)
                         onOpened: fileId => root.opened(fileId)
                         onMenuRequested: (fileId, anchor) => root.fileMenuRequested(fileId, anchor)
+                        onDragStarted: (fileId, thumbnailUrl, handler) => root.fileDragStarted(fileId, thumbnailUrl, handler)
                         onRenameCommitted: (fileId, baseName) => root.renameCommitted(fileId, baseName)
                         onRenameCancelled: root.renameCancelled()
                     }

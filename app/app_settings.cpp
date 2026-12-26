@@ -39,6 +39,14 @@ QString CleanAbsolutePath(const QString& path)
     return QDir::cleanPath(QDir(path).absolutePath());
 }
 
+// 文件夹对话框给出的是 file: 地址，也接受普通路径；空字符串保持为空
+QString DirectoryPath(const QString& directory)
+{
+    const QUrl url(directory);
+    const QString path = url.isLocalFile() ? url.toLocalFile() : directory;
+    return path.isEmpty() ? path : CleanAbsolutePath(path);
+}
+
 // 会建立目录，以此判断那个位置能不能用
 QString DefaultDataDirectory()
 {
@@ -73,6 +81,8 @@ AppSettings::AppSettings(const QString& dataDirOption, bool usePhoneLayout, QObj
     m_sortKey = StoredChoice(m_settings, QStringLiteral("sortKey"), kSortKeys);
     m_sortDescending = m_settings.value(QStringLiteral("sortDescending"), false).toBool();
     m_assemblyPanelVisible = m_settings.value(QStringLiteral("assemblyPanelVisible"), true).toBool();
+    m_machiningPanelVisible = m_settings.value(QStringLiteral("machiningPanelVisible"), true).toBool();
+    m_exportDirectory = m_settings.value(QStringLiteral("exportDirectory")).toString();
     m_fileColorsShown = m_settings.value(QStringLiteral("fileColorsShown"), true).toBool();
 
     const QString storedDirectory = m_settings.value(DataDirectoryKey()).toString();
@@ -161,6 +171,27 @@ void AppSettings::setAssemblyPanelVisible(bool visible)
     emit assemblyPanelVisibleChanged();
 }
 
+void AppSettings::setMachiningPanelVisible(bool visible)
+{
+    if (m_machiningPanelVisible == visible) {
+        return;
+    }
+    m_machiningPanelVisible = visible;
+    save(QStringLiteral("machiningPanelVisible"), visible);
+    emit machiningPanelVisibleChanged();
+}
+
+void AppSettings::setExportDirectory(const QString& directory)
+{
+    const QString path = DirectoryPath(directory);
+    if (m_exportDirectory == path) {
+        return;
+    }
+    m_exportDirectory = path;
+    save(QStringLiteral("exportDirectory"), path);
+    emit exportDirectoryChanged();
+}
+
 void AppSettings::setFileColorsShown(bool shown)
 {
     if (m_fileColorsShown == shown) {
@@ -173,12 +204,7 @@ void AppSettings::setFileColorsShown(bool shown)
 
 void AppSettings::setNextDataDirectory(const QString& directory)
 {
-    // 文件夹对话框给出的是 file: 地址
-    const QUrl url(directory);
-    QString path = url.isLocalFile() ? url.toLocalFile() : directory;
-    if (!path.isEmpty()) {
-        path = CleanAbsolutePath(path);
-    }
+    const QString path = DirectoryPath(directory);
     if (m_nextDataDirectory == path) {
         return;
     }

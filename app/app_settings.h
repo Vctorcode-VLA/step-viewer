@@ -24,6 +24,10 @@ class AppSettings : public QObject {
     Q_PROPERTY(bool sortDescending READ sortDescending WRITE setSortDescending NOTIFY sortChanged)
     Q_PROPERTY(bool assemblyPanelVisible READ assemblyPanelVisible WRITE setAssemblyPanelVisible NOTIFY
                    assemblyPanelVisibleChanged)
+    Q_PROPERTY(bool machiningPanelVisible READ machiningPanelVisible WRITE setMachiningPanelVisible NOTIFY
+                   machiningPanelVisibleChanged)
+    // 上次导出到的文件夹，空字符串表示还没有导出过。可以赋路径或 file: 地址
+    Q_PROPERTY(QString exportDirectory READ exportDirectory WRITE setExportDirectory NOTIFY exportDirectoryChanged)
     // 按文件里的颜色显示；为 false 时按零件区分
     Q_PROPERTY(bool fileColorsShown READ fileColorsShown WRITE setFileColorsShown NOTIFY fileColorsShownChanged)
     // 本次运行实际使用的数据目录
@@ -54,6 +58,10 @@ public:
     void setSortDescending(bool descending);
     bool assemblyPanelVisible() const { return m_assemblyPanelVisible; }
     void setAssemblyPanelVisible(bool visible);
+    bool machiningPanelVisible() const { return m_machiningPanelVisible; }
+    void setMachiningPanelVisible(bool visible);
+    QString exportDirectory() const { return m_exportDirectory; }
+    void setExportDirectory(const QString& directory);
     bool fileColorsShown() const { return m_fileColorsShown; }
     void setFileColorsShown(bool shown);
     QString dataDirectory() const { return m_dataDirectory; }
@@ -69,6 +77,8 @@ signals:
     void viewModeChanged();
     void sortChanged();
     void assemblyPanelVisibleChanged();
+    void machiningPanelVisibleChanged();
+    void exportDirectoryChanged();
     void fileColorsShownChanged();
     void nextDataDirectoryChanged();
 
@@ -83,6 +93,8 @@ private:
     QString m_sortKey;
     bool m_sortDescending = false;
     bool m_assemblyPanelVisible = true;
+    bool m_machiningPanelVisible = true;
+    QString m_exportDirectory;
     bool m_fileColorsShown = true;
     QString m_dataDirectory;
     QString m_nextDataDirectory;

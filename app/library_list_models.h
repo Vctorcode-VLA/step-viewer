@@ -63,6 +63,7 @@ public:
     }
 
     bool contains(qint64 key) const { return findRow(key, 0) >= 0; }
+    const QList<Record>& records() const { return m_records; }
 
     // 只更新已有的一条，不在列表里时忽略
     void updateRecord(const Record& record)

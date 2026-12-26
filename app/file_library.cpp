@@ -248,6 +248,26 @@ bool FileLibrary::deleteFile(qint64 id)
     return isDeleted;
 }
 
+bool FileLibrary::moveFiles(const QList<qint64>& ids, qint64 folderId)
+{
+    return write([&] {
+        for (const qint64 id : ids) {
+            m_store->moveFile(id, folderId);
+        }
+    });
+}
+
+bool FileLibrary::deleteFiles(const QList<qint64>& ids)
+{
+    const bool isDeleted = write([&] {
+        for (const qint64 id : ids) {
+            m_store->deleteFile(id);
+        }
+    });
+    refreshUsage();
+    return isDeleted;
+}
+
 bool FileLibrary::clearModelCache()
 {
     const bool isCleared = write([&] { m_store->clearModelCache(); });
@@ -295,6 +315,18 @@ void FileLibrary::thumbnailSaved(const QString& pngFile)
 {
     m_thumbnailHashes.insert(QFileInfo(pngFile).completeBaseName());
     refreshFiles();
+    emit recordsChanged();
+}
+
+QList<qint64> FileLibrary::listedFileIds() const
+{
+    QList<qint64> ids;
+    for (const FileRow& row : m_files.records()) {
+        if (row.key > 0) { // 还没有登记入库的是负数
+            ids.append(row.key);
+        }
+    }
+    return ids;
 }
 
 void FileLibrary::refreshUsage()
@@ -322,15 +354,23 @@ bool FileLibrary::write(Operation&& operation)
         setErrorText(m_unavailableReason);
         return false;
     }
+    bool isDone = true;
     try {
         operation();
+    } catch (const std::exception& error) {
+        setErrorText(QString::fromUtf8(error.what()));
+        isDone = false;
+    }
+    // 一次处理多个文件时，出错前的那几个已经生效，所以失败了也要重读
+    try {
         loadRecords();
     } catch (const std::exception& error) {
         setErrorText(QString::fromUtf8(error.what()));
         return false;
     }
     refreshAll();
-    return true;
+    emit recordsChanged();
+    return isDone;
 }
 
 void FileLibrary::loadRecords()
@@ -464,9 +504,7 @@ void FileLibrary::refreshFiles()
         row.name = file->name;
         row.size = file->size;
         row.importedAt = file->importedAt;
-        if (m_thumbnailHashes.contains(file->hash)) {
-            row.thumbnailUrl = QUrl::fromLocalFile(m_paths.thumbnailFile(file->hash));
-        }
+        row.thumbnailUrl = thumbnailUrl(*file);
         row.state = ReadyState();
         row.folderPath = JoinPath(pathTo(file->folderId));
         rows.append(row);
@@ -479,6 +517,11 @@ const FileRecord* FileLibrary::findFile(qint64 id) const
     const auto found = std::find_if(m_fileRecords.cbegin(), m_fileRecords.cend(),
                                     [id](const FileRecord& file) { return file.id == id; });
     return found == m_fileRecords.cend() ? nullptr : &*found;
+}
+
+QUrl FileLibrary::thumbnailUrl(const FileRecord& file) const
+{
+    return m_thumbnailHashes.contains(file.hash) ? QUrl::fromLocalFile(m_paths.thumbnailFile(file.hash)) : QUrl();
 }
 
 const FolderRecord* FileLibrary::findFolder(qint64 id) const
@@ -577,6 +620,9 @@ void FileLibrary::finishImport(ImportJob& job)
     }
     startNextImport();
     refreshAll();
+    if (isAdded) {
+        emit recordsChanged();
+    }
 
     if (!failure.isEmpty()) {
         reportImportFailure(finished.row.name, failure);

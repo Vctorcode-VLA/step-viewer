@@ -80,8 +80,15 @@ target_link_libraries(check_file_library PRIVATE step_library)
 
 add_test(NAME file_library
     COMMAND check_file_library ${small_assembly} ${CMAKE_CURRENT_BINARY_DIR}/file_library)
+# 加工区导出的文件名处理和 xlsx 写出
+add_executable(check_machining_export check_machining_export.cpp)
+target_link_libraries(check_machining_export PRIVATE step_library)
+
+add_test(NAME machining_export
+    COMMAND check_machining_export ${CMAKE_CURRENT_BINARY_DIR}/machining_export)
+
 # 不带预设直接运行 ctest 时，PATH 上可能没有 Qt，或先找到别的 gcc 的运行库
 get_filename_component(qt_bin_dir "${Qt6_DIR}/../../../bin" ABSOLUTE)
 get_filename_component(compiler_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-set_tests_properties(file_library PROPERTIES ENVIRONMENT_MODIFICATION
+set_tests_properties(file_library machining_export PROPERTIES ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:${qt_bin_dir};PATH=path_list_prepend:${compiler_bin_dir}")

@@ -8,18 +8,19 @@ Item {
     id: root
 
     required property var model
-    property int selectedFileId: 0
+    property var selectedIds: []
     property int renamingFileId: 0
     property bool searching: false
-    signal picked(int fileId)
+    signal picked(int fileId, int modifiers, bool forMenu) // forMenu：为了弹菜单
     signal opened(int fileId)
     signal menuRequested(int fileId, Item anchor) // anchor 为空时在光标处弹出
+    signal dragStarted(int fileId, url thumbnailUrl, DragHandler handler)
     signal renameCommitted(int fileId, string baseName)
     signal renameCancelled()
 
     readonly property int fileId: model.fileId
     readonly property bool isReady: model.state === "ready"
-    readonly property bool selected: isReady && fileId === selectedFileId
+    readonly property bool selected: isReady && selectedIds.includes(fileId)
     readonly property bool renaming: isReady && fileId === renamingFileId
     readonly property bool hasThumbnail: String(model.thumbnailUrl).length > 0
     readonly property int percent: Math.round(model.progress * 100)
@@ -28,6 +29,15 @@ Item {
                     + 2 * Theme.lineWidth
 
     HoverHandler { id: hover }
+
+    FileDragHandler {
+        id: dragHandler
+        enabled: root.isReady && !root.renaming // 改名时左键拖动是选文字
+        onActiveChanged: {
+            if (active)
+                root.dragStarted(root.fileId, root.model.thumbnailUrl, dragHandler)
+        }
+    }
 
     Rectangle {
         id: panel
@@ -148,13 +158,37 @@ Item {
         enabled: root.isReady && !root.renaming
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
-            root.picked(root.fileId)
-            if (mouse.button === Qt.RightButton)
+            const forMenu = mouse.button === Qt.RightButton
+            root.picked(root.fileId, mouse.modifiers, forMenu)
+            if (forMenu)
                 root.menuRequested(root.fileId, null)
         }
         onDoubleClicked: mouse => {
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button !== Qt.LeftButton)
+                return
+            // 按着 Ctrl 或 Shift 连点时，第二下不会再发 clicked，在这里补上
+            if (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+                root.picked(root.fileId, mouse.modifiers, false)
+            else
                 root.opened(root.fileId)
+        }
+    }
+
+    // 多选时每张选中的卡片打一个对勾
+    Rectangle {
+        x: Theme.cardCheckInset
+        y: Theme.cardCheckInset
+        width: Theme.cardCheckSize
+        height: Theme.cardCheckSize
+        radius: width / 2
+        visible: root.selected && root.selectedIds.length > 1
+        color: Theme.accent
+
+        AppIcon {
+            anchors.centerIn: parent
+            name: "check"
+            size: Theme.iconSmall
+            color: Theme.accentText
         }
     }
 
@@ -177,7 +211,7 @@ Item {
         iconName: "more"
         baseColor: Theme.surface
         onClicked: {
-            root.picked(root.fileId)
+            root.picked(root.fileId, Qt.NoModifier, true)
             root.menuRequested(root.fileId, more)
         }
 

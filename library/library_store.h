@@ -8,6 +8,7 @@
 
 #include "library/file_import.h"
 #include "library/library_paths.h"
+#include "library/machining_store.h"
 
 struct FolderRecord {
     qint64 id = 0;
@@ -51,9 +52,10 @@ public:
     qint64 modelCacheBytes() const; // cache/models 下文件大小之和
     void clearModelCache();
 
-private:
-    class Database;
+    MachiningStore& machining(); // 加工区，与文件库共用数据库连接
 
+private:
     LibraryPaths m_paths;
-    std::unique_ptr<Database> m_database;
+    std::unique_ptr<LibraryDatabase> m_database;
+    std::unique_ptr<MachiningStore> m_machining; // 声明在连接之后，析构时先销毁
 };

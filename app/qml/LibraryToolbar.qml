@@ -1,4 +1,4 @@
-// 文件库的工具栏：面包屑、搜索、排序、网格和列表切换、导入
+// 文件库的工具栏：面包屑、搜索、排序、网格和列表切换、导入、加工区一栏的开关
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -148,6 +148,20 @@ Item {
             iconName: "import"
             text: "导入"
             onClicked: root.importRequested()
+        }
+
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Theme.lineWidth
+            height: Theme.separatorHeight
+            color: Theme.border
+        }
+
+        IconButton {
+            iconName: "panel-right"
+            engaged: AppSettings.machiningPanelVisible
+            tip: "加工区"
+            onClicked: AppSettings.machiningPanelVisible = !AppSettings.machiningPanelVisible
         }
     }
 
