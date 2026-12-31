@@ -10,12 +10,12 @@ A free, open-source, offline viewer for STEP files (.step, .stp) on Windows and 
 
 ## Download
 
-Get the files from the release pages. The latest Windows version is 1.3.0. The Android version is 1.1.0 and does not have the features added in 1.2.0 and 1.3.0. Two of them, the distance modes in measurement and transparent parts, have since been added to the phone layout, but no new Android package has been released yet.
+Get the files from the latest release page. The latest version is 1.3.0 for both Windows and Android.
 
 | Platform | Which asset | Requires | How to run |
 | --- | --- | --- | --- |
 | Windows | In the [latest release](https://github.com/Vctorcode-VLA/step-viewer/releases/latest), the zip whose name ends with “（Windows）” | 64-bit Windows 10 or 11 | Unzip the whole folder, then double-click `启动 STEP 查看器.bat` |
-| Android | In the [1.1.0 release](https://github.com/Vctorcode-VLA/step-viewer/releases/tag/v1.1.0), the apk | Android 9 or later, 64-bit (arm64) phone | Open the apk on the phone to install it |
+| Android | In the [latest release](https://github.com/Vctorcode-VLA/step-viewer/releases/latest), the apk | Android 9 or later, 64-bit (arm64) phone | Open the apk on the phone to install it |
 
 - The Windows build is not code-signed. On first run Windows may show “Windows protected your PC”: click “More info”, then “Run anyway”.
 - The Android app is not on any app store. Android will ask you to allow installing unknown apps and may warn that the app has not been scanned.
@@ -23,15 +23,18 @@ Get the files from the release pages. The latest Windows version is 1.3.0. The A
 
 ### New in 1.3.0
 
-Released on 31 December 2026. The addition is in the Windows version only:
+Released on 31 December 2026. The Android package was added to the release page later the same day, going straight from 1.1.0 to 1.3.0:
 
 | Addition | What it does |
 | --- | --- |
-| Transparent parts | Make the parts in front semi-transparent to see what is inside or behind them. A click passes through transparent parts and selects the part behind. Toggle it from the right-click menu (“透明” and “取消透明”). It can be undone |
+| Transparent parts | Make the parts in front semi-transparent to see what is inside or behind them. A click passes through transparent parts and selects the part behind. On Windows, toggle it from the right-click menu (“透明” and “取消透明”). On a phone, tap “透明” on the selection bar, and tap the same spot again to select the transparent part itself. It can be undone |
+| Circles and arcs in measurement (now on Android) | Distances to circles, arcs and between two parallel cylinders can be switched between center, minimum and maximum. On Windows since 1.2.0 |
 
 ![The lid and the box made transparent, showing the parts inside](docs/images/viewer-transparent.png)
 
-Existing features and imported files are not affected. Replace the old folder with the new one. For what was new in 1.2.0, see [its release page](https://github.com/Vctorcode-VLA/step-viewer/releases/tag/v1.2.0).
+![On a phone: picking the part under a transparent lid; minimum distance from an arc to a vertex](docs/images/phone-transparent-and-distance.png)
+
+Existing features and imported files are not affected. On Windows, replace the old folder with the new one; on Android, install over the old version. For what was new in 1.2.0, see [its release page](https://github.com/Vctorcode-VLA/step-viewer/releases/tag/v1.2.0).
 
 ## Features
 
@@ -43,7 +46,7 @@ Existing features and imported files are not affected. Replace the old folder wi
 - **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. Distances to circles and arcs can be switched between center, minimum and maximum. Each result is marked as exact geometry or as an approximation.
 - **Machining lists (Windows).** Group the parts to be made by process and material, fill in quantities and notes, and export each list as a folder of STEP files with a bill of materials. See [Machining lists](#machining-lists).
 - **Colors.** Parts use the colors stored in the STEP file, or a fixed palette when the file has none. One click switches to a distinct color per part.
-- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Transparent parts and the distance modes are also in the phone layout (added after Android 1.1.0, not yet released as a package). Machining lists and the other additions since 1.2.0 are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
+- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Transparent parts and the distance modes are also in the phone layout (since Android 1.3.0). Machining lists and the other additions since 1.2.0 are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
 
 | Section view | Measurement |
 | --- | --- |
