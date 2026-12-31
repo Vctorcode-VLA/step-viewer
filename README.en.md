@@ -10,7 +10,7 @@ A free, open-source, offline viewer for STEP files (.step, .stp) on Windows and 
 
 ## Download
 
-Get the files from the release pages. The latest Windows version is 1.2.0. The Android version is 1.1.0: the features added in 1.2.0 are Windows-only, so there is no new Android package.
+Get the files from the release pages. The latest Windows version is 1.3.0. The Android version is 1.1.0: the features added in 1.2.0 and 1.3.0 are Windows-only, so there is no new Android package.
 
 | Platform | Which asset | Requires | How to run |
 | --- | --- | --- | --- |
@@ -21,30 +21,29 @@ Get the files from the release pages. The latest Windows version is 1.2.0. The A
 - The Android app is not on any app store. Android will ask you to allow installing unknown apps and may warn that the app has not been scanned.
 - The target is files up to 300 MB. The only real-world files tested so far are assemblies exported from SolidWorks. If a file fails to open or looks wrong, please report it in [Issues](https://github.com/Vctorcode-VLA/step-viewer/issues).
 
-### New in 1.2.0
+### New in 1.3.0
 
-Released on 26 December 2026. All four additions are in the Windows version only:
+Released on 31 December 2026. The addition is in the Windows version only:
 
 | Addition | What it does |
 | --- | --- |
-| Machining lists and BOM | Put the parts to be made into a list, fill in quantities and notes, and export a folder with one STEP file per part plus a bill of materials (an Excel file). Parts can be files in the library or parts taken straight out of an assembly, so there is no need to save them one by one in the CAD program. See [Machining lists](#machining-lists) |
-| Multi-select in the library | Ctrl or Shift + click selects several files to move, delete, export or add to a list together. The right-click menu has a new “导出 STEP…” (Export STEP) entry |
-| Tree follows the 3D view | Clicking a part in the 3D view expands the assembly tree and scrolls to it. The hidden portion of the selected part shows through in a tint, and the part's own coordinate axes are drawn |
-| Circles and arcs in measurement | Distances to circles, arcs and between two parallel cylinders can be switched between center, minimum and maximum |
+| Transparent parts | Make the parts in front semi-transparent to see what is inside or behind them. A click passes through transparent parts and selects the part behind. Toggle it from the right-click menu (“透明” and “取消透明”). It can be undone |
 
-Existing features and imported files are not affected. Replace the old folder with the new one.
+![The lid and the box made transparent, showing the parts inside](docs/images/viewer-transparent.png)
+
+Existing features and imported files are not affected. Replace the old folder with the new one. For what was new in 1.2.0, see [its release page](https://github.com/Vctorcode-VLA/step-viewer/releases/tag/v1.2.0).
 
 ## Features
 
 - **File library.** Imported files are copied into a data folder and organized in nested folders, with thumbnails, rename, move, delete, search and sort. Light and dark themes.
 - **Large files.** Opening shows the current step and progress and can be cancelled. Parts are meshed in parallel on all CPU cores.
 - **Cache.** Parsed results are cached, so reopening the same file takes about two seconds. The cache follows the file's content, so renaming or moving the file keeps it valid.
-- **Assembly tree.** Lists sub-assemblies and parts by level. Select, hide, isolate and search parts, or click them in the 3D view. Hide and isolate can be undone and redone.
+- **Assembly tree.** Lists sub-assemblies and parts by level. Select, hide, isolate and search parts, or click them in the 3D view. On Windows, parts can also be made transparent. Hide, transparency and isolate can be undone and redone.
 - **Section view.** Cuts the model with one plane perpendicular to the X, Y or Z axis. Cut faces are capped in each part's color.
 - **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. On Windows, distances to circles and arcs can be switched between center, minimum and maximum. Each result is marked as exact geometry or as an approximation.
 - **Machining lists (Windows).** Group the parts to be made by process and material, fill in quantities and notes, and export each list as a folder of STEP files with a bill of materials. See [Machining lists](#machining-lists).
 - **Colors.** Parts use the colors stored in the STEP file, or a fixed palette when the file has none. One click switches to a distinct color per part.
-- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Machining lists and the other 1.2.0 additions are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
+- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Machining lists, transparent parts and the other additions since 1.2.0 are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
 
 | Section view | Measurement |
 | --- | --- |
