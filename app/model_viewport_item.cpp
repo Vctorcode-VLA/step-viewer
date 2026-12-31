@@ -799,7 +799,16 @@ void ModelViewportItem::tapAt(const QPointF& position)
         m_measure->click(m_model, pickEntityAt(position, kTouchSnapScale));
         m_measure->setHover(m_model, std::nullopt);
     } else if (m_assembly) {
-        if (const std::optional<PickHit> hit = pickAt(position, false)) {
+        std::optional<PickHit> hit = pickAt(position, false);
+        // 触摸时没有 Shift：穿过透明零件点到的已经是唯一选中的那个时，改选挡在它前面的最前面一个透明零件。
+        // 在同一处连点，就在这两个零件之间来回切换
+        if (hit && m_assembly->isOnlySelection(hit->part, hit->instance)) {
+            const std::optional<PickHit> front = pickInGroup(position, PickGroup::Visible);
+            if (front && (front->part != hit->part || front->instance != hit->instance)) {
+                hit = front;
+            }
+        }
+        if (hit) {
             m_assembly->selectInstance(hit->part, hit->instance, false);
         } else {
             m_assembly->clearSelection();

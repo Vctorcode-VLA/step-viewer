@@ -410,6 +410,7 @@ Item {
         width: page.landscape && !page.treeShown ? Math.min(implicitWidth, maximumWidth) : maximumWidth
         visible: assemblyTree.hasSelection
         assembly: assemblyTree
+        nameShown: !(page.landscape && page.treeShown) // 这时条宽不到 300，四个按钮之外放不下
         onZoomRequested: modelView.zoomToSelection()
     }
 

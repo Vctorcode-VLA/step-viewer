@@ -1,4 +1,4 @@
-// 手机的测量面板：标题行、所选对象、结果、数值的来源和下一步的提示。高度不够时标题下面的部分上下滑
+// 手机的测量面板：标题行、所选对象、距离方式、结果、数值的来源和下一步的提示。高度不够时标题下面的部分上下滑
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -83,6 +83,35 @@ Rectangle {
             MeasureSeparator {
                 width: parent.width
                 visible: results.count > 0
+            }
+
+            // 圆、圆弧和平行的圆柱面之间量哪一种距离。SegmentedControl 的 value 是字符串
+            SegmentedControl {
+                visible: root.measure.hasDistanceModes
+                width: parent.width
+                fillWidth: true
+                options: [
+                    { value: String(MeasureTool.CenterDistance), label: "中心距离" },
+                    { value: String(MeasureTool.MinimumDistance), label: "最小距离" },
+                    { value: String(MeasureTool.MaximumDistance), label: "最大距离" }
+                ]
+                value: String(root.measure.distanceMode)
+                onPicked: value => root.measure.distanceMode = Number(value)
+            }
+            Item {
+                visible: root.measure.hasDistanceModes
+                width: parent.width
+                height: Theme.space4
+            }
+            AppText {
+                visible: root.measure.distanceNote !== ""
+                width: parent.width
+                text: root.measure.distanceNote
+                wrapMode: Text.Wrap
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Theme.hintLine
+                color: Theme.text3
+                font.pixelSize: Theme.fontSmall
             }
 
             // 主要的一项和分隔线各占一行，其余排两列。每一项外面套一个比它宽一个列间距（整行的）或

@@ -168,6 +168,7 @@ QtObject {
     readonly property int selectionActionPadding: 3
     readonly property int selectionActionGap: 1
     readonly property int selectionActionIconSize: 22
+    readonly property int selectionToggleWidth: 50 // “透明”和“取消透明”同宽，切换时其他按钮不动
     readonly property int hiddenBarHeight: 44
     readonly property int viewCellWidth: 76
     readonly property int viewCellHeight: 48

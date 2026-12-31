@@ -10,7 +10,7 @@ A free, open-source, offline viewer for STEP files (.step, .stp) on Windows and 
 
 ## Download
 
-Get the files from the release pages. The latest Windows version is 1.3.0. The Android version is 1.1.0: the features added in 1.2.0 and 1.3.0 are Windows-only, so there is no new Android package.
+Get the files from the release pages. The latest Windows version is 1.3.0. The Android version is 1.1.0 and does not have the features added in 1.2.0 and 1.3.0. Two of them, the distance modes in measurement and transparent parts, have since been added to the phone layout, but no new Android package has been released yet.
 
 | Platform | Which asset | Requires | How to run |
 | --- | --- | --- | --- |
@@ -38,12 +38,12 @@ Existing features and imported files are not affected. Replace the old folder wi
 - **File library.** Imported files are copied into a data folder and organized in nested folders, with thumbnails, rename, move, delete, search and sort. Light and dark themes.
 - **Large files.** Opening shows the current step and progress and can be cancelled. Parts are meshed in parallel on all CPU cores.
 - **Cache.** Parsed results are cached, so reopening the same file takes about two seconds. The cache follows the file's content, so renaming or moving the file keeps it valid.
-- **Assembly tree.** Lists sub-assemblies and parts by level. Select, hide, isolate and search parts, or click them in the 3D view. On Windows, parts can also be made transparent. Hide, transparency and isolate can be undone and redone.
+- **Assembly tree.** Lists sub-assemblies and parts by level. Select, hide, isolate and search parts, or click them in the 3D view. Parts can also be made transparent. Hide, transparency and isolate can be undone and redone.
 - **Section view.** Cuts the model with one plane perpendicular to the X, Y or Z axis. Cut faces are capped in each part's color.
-- **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. On Windows, distances to circles and arcs can be switched between center, minimum and maximum. Each result is marked as exact geometry or as an approximation.
+- **Measurement.** Pick faces, edges and vertices to get diameter, distance, center distance, angle, and the X, Y and Z components of a distance, in millimeters. Distances to circles and arcs can be switched between center, minimum and maximum. Each result is marked as exact geometry or as an approximation.
 - **Machining lists (Windows).** Group the parts to be made by process and material, fill in quantities and notes, and export each list as a folder of STEP files with a bill of materials. See [Machining lists](#machining-lists).
 - **Colors.** Parts use the colors stored in the STEP file, or a fixed palette when the file has none. One click switches to a distinct color per part.
-- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Machining lists, transparent parts and the other additions since 1.2.0 are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
+- **Android.** The library, assembly tree, section view and measurement in a phone layout, portrait and landscape. Transparent parts and the distance modes are also in the phone layout (added after Android 1.1.0, not yet released as a package). Machining lists and the other additions since 1.2.0 are Windows-only. STEP files can be opened from other apps. The app requests no permissions and does not use the network.
 
 | Section view | Measurement |
 | --- | --- |
@@ -95,7 +95,7 @@ On Windows the view controls match the SolidWorks defaults:
 | Shift + middle drag, or scroll wheel | Zoom |
 | Double-click the middle button, or F | Fit to window |
 | Ctrl + 1 to 7 | Front, back, left, right, top, bottom, isometric |
-| Click a part or a row in the tree | Select. Ctrl + click adds to the selection. A click passes through transparent parts; Shift + click selects one |
+| Click a part or a row in the tree | Select. Ctrl + click adds to the selection. A click passes through transparent parts; Shift + click selects one (on a phone, tap the same spot again) |
 | Right-click | Menu: hide or show, isolate, make transparent or opaque, zoom to selection, add to a machining list, show all |
 | Tab with the cursor over a part | Hide that part. Shift + Tab shows it again |
 | Ctrl + Z, Ctrl + Y | Undo and redo hide, show, transparency and isolate |

@@ -1,4 +1,4 @@
-// 手机上选中零件后的选择条：取消选择、名称和序号、隐藏或显示、孤立、缩放到所选。
+// 手机上选中零件后的选择条：取消选择、名称和序号、隐藏或显示、孤立、透明或取消透明、缩放。
 // 宽度由使用者给，按内容定宽时取 implicitWidth
 pragma ComponentBehavior: Bound
 
@@ -10,6 +10,7 @@ Rectangle {
     id: root
 
     required property AssemblyTree assembly
+    property bool nameShown: true // 横屏装配树开着时放不下名称和序号
     signal zoomRequested()
 
     component SelectionAction: AbstractButton {
@@ -76,6 +77,7 @@ Rectangle {
 
     Item {
         id: nameArea
+        visible: root.nameShown
         anchors {
             left: closeButton.right
             right: actions.left
@@ -121,8 +123,15 @@ Rectangle {
             onClicked: root.assembly.isolateSelection()
         }
         SelectionAction {
+            implicitWidth: Theme.selectionToggleWidth
+            iconName: root.assembly.selectionAllTransparent ? "opaque" : "transparent"
+            text: root.assembly.selectionAllTransparent ? "取消透明" : "透明"
+            enabled: !root.assembly.selectionAllHidden
+            onClicked: root.assembly.setSelectionTransparent(!root.assembly.selectionAllTransparent)
+        }
+        SelectionAction {
             iconName: "zoom-sel"
-            text: "缩放到所选"
+            text: "缩放"
             enabled: !root.assembly.selectionAllHidden
             onClicked: root.zoomRequested()
         }

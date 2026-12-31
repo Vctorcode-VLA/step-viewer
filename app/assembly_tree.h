@@ -132,6 +132,12 @@ public:
     // 以下给三维视图用。part 和 instance 必须是当前模型里的
     std::shared_ptr<const InstanceDisplay> display() const { return m_display; } // 没有模型时为空
     int nodeForInstance(std::size_t part, std::size_t instance) const;
+    // 算作选中的实例只有这一个：直接选中它，或者选中了只含它一个实例的子装配
+    bool isOnlySelection(std::size_t part, std::size_t instance) const
+    {
+        return m_state.selectedShownCount() + m_state.selectedHiddenCount() == 1
+            && isSelected(nodeForInstance(part, instance));
+    }
     QString instanceLabel(std::size_t part, std::size_t instance) const; // 与树上那一行相同，例如“名称<2>”
     struct InstanceIndex {
         std::size_t part = 0;
