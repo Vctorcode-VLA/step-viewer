@@ -53,6 +53,7 @@ Item {
     function showContextMenu(item, x, y, forBlankArea) {
         contextMenu.forBlankArea = forBlankArea
         contextMenu.allHidden = assemblyTree.selectionAllHidden
+        contextMenu.allTransparent = assemblyTree.selectionAllTransparent
         const position = item.mapToItem(page, x, y)
         contextMenu.popup(page, position.x, position.y)
     }
@@ -384,6 +385,7 @@ Item {
 
         property bool forBlankArea: false  // 模型旁的空白处
         property bool allHidden: false // 选中的全部已隐藏
+        property bool allTransparent: false // 选中的全部已透明
 
         // “加入加工区”这一项由它生成，文字取自子菜单的 title
         delegate: SubmenuEntry {
@@ -412,6 +414,18 @@ Item {
             text: "孤立"
             iconName: "isolate"
             onTriggered: assemblyTree.isolateSelection()
+        }
+        ContextEntry {
+            shown: !contextMenu.forBlankArea && !contextMenu.allHidden && !contextMenu.allTransparent
+            text: "透明"
+            iconName: "transparent"
+            onTriggered: assemblyTree.setSelectionTransparent(true)
+        }
+        ContextEntry {
+            shown: !contextMenu.forBlankArea && !contextMenu.allHidden && contextMenu.allTransparent
+            text: "取消透明"
+            iconName: "opaque"
+            onTriggered: assemblyTree.setSelectionTransparent(false)
         }
         ContextEntry {
             shown: !contextMenu.forBlankArea && !contextMenu.allHidden

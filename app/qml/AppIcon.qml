@@ -19,6 +19,8 @@ Item {
         "panel-right": "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M14.5 5v14",
         "isolate": "M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0 -6.4 0z M12 3v3M12 18v3M3 12h3M18 12h3",
         "zoom-sel": "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0z M16 16l4.5 4.5 M9.5 8.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z",
+        "transparent": "M5 8.5V7a2 2 0 0 1 2-2h1.5M15.5 5H17a2 2 0 0 1 2 2v1.5M19 15.5V17a2 2 0 0 1-2 2h-1.5M8.5 19H7a2 2 0 0 1-2-2v-1.5M11 5h2M11 19h2M5 11v2M19 11v2",
+        "opaque": "M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
         "palette": "M12 3.5a8.5 8.5 0 1 0 0 17c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.4-.7-.4-1.1 0-.9.8-1.6 1.7-1.6h1.9a4 4 0 0 0 4-4C20.5 6.9 16.7 3.5 12 3.5z M8 10.5h.01M11 7.5h.01M15 8h.01",
         "folder-plus": "M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v5M9.5 13.5h5",
         "move": "M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 13.5h6M13 11.5l2 2-2 2",
@@ -65,7 +67,7 @@ Item {
         ShapePath {
             strokeColor: root.color
             strokeWidth: root.name === "more" ? Theme.iconDotStroke : Theme.iconStroke
-            fillColor: "transparent"
+            fillColor: root.name === "opaque" ? root.color : "transparent"
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin
 

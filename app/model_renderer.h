@@ -51,6 +51,8 @@ private:
     bool uploadModel(QRhiResourceUpdateBatch* updates);
     bool createPipelines();
     bool createOccludedHighlightPipelines(); // 失败时返回 false，模型照常显示，不报错
+    bool createTransparentPipelines(); // 同上。失败后 isTransparent() 恒为 false，透明的零件当作不透明画
+    std::unique_ptr<QRhiGraphicsPipeline> createCapPipeline() const; // 不透明的截面；调用者可以改了设置再 create()
     std::unique_ptr<QRhiGraphicsPipeline> createPipeline(const QString& vertexShader,
                                                          const QString& fragmentShader,
                                                          const QRhiVertexInputLayout& layout) const;
@@ -60,14 +62,16 @@ private:
     SceneBounds makeSceneBounds(const std::array<double, 6>& bbox,
                                 const std::array<double, 12>& toWorld) const;
     bool isHidden(std::uint32_t instance) const;
+    bool isTransparent(std::uint32_t instance) const; // 要按透明画
     SectionSide sectionSide(std::uint32_t instance) const;
     bool isDrawn(std::uint32_t instance) const; // 没有隐藏，也没有整个被切掉
     bool needsOccludedHighlights() const;
     bool isSectionFacingViewer() const;
     void setPartInput(QRhiCommandBuffer* cb, const PartBuffers& part) const;
     void setInstance(QRhiCommandBuffer* cb, std::uint32_t instance) const;
-    void drawSurfaces(QRhiCommandBuffer* cb) const;
-    void drawCaps(QRhiCommandBuffer* cb) const; // 每个被切开的实例的截面
+    // 以下两个只画不透明的或只画透明的实例。透明的要在不透明的表面和截面都画完之后画
+    void drawSurfaces(QRhiCommandBuffer* cb, bool transparent) const;
+    void drawCaps(QRhiCommandBuffer* cb, bool transparent) const; // 每个被切开的实例的截面
     // 选中的实例被别的零件挡住的部分染一层淡的强调色。要在表面和截面都画完、模板全为 0 时调用，之后模板不再是 0。
     // hasCaps 表示这一帧画了截面：选中的实例自己看得见的截面也不染
     void drawOccludedHighlights(QRhiCommandBuffer* cb, bool hasCaps) const;
@@ -89,7 +93,8 @@ private:
     std::shared_ptr<const LoadedModel> m_model; // 图形设备重建后要用它重新上传
     std::array<double, 3> m_sceneOrigin = {};
     bool m_modelNeedsUpload = false;
-    std::shared_ptr<const InstanceDisplay> m_display; // 只存 m_model 的；为空时全部可见、没有选中
+    std::shared_ptr<const InstanceDisplay> m_display; // 只存 m_model 的；为空时全部可见、没有选中、都不透明
+    bool m_hasTransparent = false; // m_display 里有透明的实例
     QColor m_highlightColor;
     bool m_useFileColors = true;
     bool m_isMeasuring = false; // 测量时不画选中零件的高亮
@@ -116,4 +121,8 @@ private:
     std::unique_ptr<QRhiGraphicsPipeline> m_occludedCapPipeline; // 只写模板：选中的实例看得见的截面记 0x81
     std::unique_ptr<QRhiGraphicsPipeline> m_occludedTintPipeline; // 在模板为 0 的地方染色，每个像素只染一次
     bool m_occludedPipelinesFailed = false; // 创建失败过，不再每帧重试
+    // 这两条第一次出现透明的零件时才创建，也与最上面四条一起作废
+    std::unique_ptr<QRhiGraphicsPipeline> m_transparentSurfacePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_transparentCapPipeline; // 用法同 m_capPipeline，也把模板清回 0
+    bool m_transparentPipelinesFailed = false;
 };

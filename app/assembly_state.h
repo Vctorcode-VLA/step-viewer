@@ -1,4 +1,4 @@
-// 装配树的状态：选中、隐藏和孤立，以及隐藏和孤立的撤回、重做。只用标准库，不含 Qt。
+// 装配树的状态：选中、隐藏、透明和孤立，以及隐藏、透明和孤立的撤回、重做。只用标准库，不含 Qt。
 // 节点指 LoadedModel::nodes 的序号。
 #pragma once
 
@@ -13,6 +13,7 @@
 enum InstanceFlag : std::uint8_t {
     InstanceHidden = 1,
     InstanceSelected = 2, // 算选中：它自己或某一级上级在选中集合里
+    InstanceTransparent = 4,
 };
 
 // 交给三维视图的显示状态。建好后不再修改：渲染线程可能还拿着旧的，有变化时换一个新的对象。
@@ -51,11 +52,15 @@ public:
     void setSelectionHidden(bool hidden);
     bool isHidden(int node) const { return isValid(node) && m_shownCounts[node] == 0; } // 子装配看下面是否全部隐藏
 
+    void setSelectionTransparent(bool transparent); // 隐藏着的实例也照设
+    // 零件实例节点是否透明；子装配不汇总，一律返回 false
+    bool isTransparent(int node) const;
+
     void isolateSelection(); // 没有选中时忽略
     void exitIsolate();
     void showAll(); // 全部显示并结束孤立
-    // 以上五个改变了某个实例的显示状态或是否在孤立时记一步，最多 100 步，换模型时清空。
-    // 撤回和重做只改隐藏和孤立，不动选中集合
+    // 以上六个改变了某个实例的隐藏、透明状态或是否在孤立时记一步，最多 100 步，换模型时清空。
+    // 撤回和重做只改隐藏、透明和孤立，不动选中集合
     bool canUndo() const { return !m_undoSteps.empty(); }
     bool canRedo() const { return !m_redoSteps.empty(); }
     void undo();
@@ -67,6 +72,7 @@ public:
     int hiddenCount() const { return m_hiddenCount; }
     int selectedShownCount() const { return m_selectedShownCount; }   // 算选中的实例里可见的
     int selectedHiddenCount() const { return m_selectedHiddenCount; } // 算选中的实例里隐藏的
+    int selectedTransparentCount() const { return m_selectedTransparentCount; } // 算选中的实例里透明的
     const std::vector<std::uint8_t>& flags() const { return m_flags; } // 含义同 InstanceDisplay::flags
 
 private:
@@ -76,13 +82,14 @@ private:
         bool isIsolating = false;
         std::vector<char> hiddenBeforeIsolate;
         std::string isolateLabel;
+        std::vector<char> isTransparent;
     };
 
     Snapshot takeSnapshot() const;
     void recordStep(Snapshot before); // 与 before 相比有变化时记一步
     void restoreStep(std::vector<Snapshot>& from, std::vector<Snapshot>& to);
     bool isValid(int node) const { return node >= 0 && node < nodeCount(); }
-    void refresh(); // 选中集合或 m_isHidden 变化后重算后面的派生数据
+    void refresh(); // 选中集合、m_isHidden 或 m_isTransparent 变化后重算后面的派生数据
 
     std::shared_ptr<const LoadedModel> m_model;
     // 只与模型有关
@@ -92,6 +99,7 @@ private:
 
     std::vector<char> m_inSelection; // 按节点
     std::vector<char> m_isHidden;    // 按实例
+    std::vector<char> m_isTransparent; // 按实例
     bool m_isIsolating = false;
     std::vector<char> m_hiddenBeforeIsolate; // 只在孤立时有意义
     std::string m_isolateLabel;
@@ -105,4 +113,5 @@ private:
     int m_hiddenCount = 0;
     int m_selectedShownCount = 0;
     int m_selectedHiddenCount = 0;
+    int m_selectedTransparentCount = 0;
 };

@@ -184,13 +184,16 @@ private:
     void scheduleHoverUpdate(); // 光标下的对象可能变了；没有在测量时什么也不做
     void updateHover();
     void setCursorInView(bool isInside);
-    // 屏幕上这一点最近的零件实例，只在隐藏的或只在可见的里找
+    enum class PickGroup { Hidden, Opaque, Transparent, Visible }; // Visible 是 Opaque 和 Transparent 合在一起
+    // 屏幕上这一点最近的零件实例，只在这一组里找
+    std::optional<PickHit> pickInGroup(const QPointF& position, PickGroup group) const;
+    // 同上，只在隐藏的或只在可见的里找。可见的里穿过透明的选后面不透明的，没有不透明的才选透明的
     std::optional<PickHit> pickAt(const QPointF& position, bool amongHidden) const;
-    // 屏幕上这一点的测量对象，只在可见的里找。snapScale 是吸附到顶点和边的距离的倍数
+    // 屏幕上这一点的测量对象，只在可见的里找，同样穿过透明的。snapScale 是吸附到顶点和边的距离的倍数
     std::optional<EntityHit> pickEntityAt(const QPointF& position, double snapScale = 1.0) const;
     ViewRay worldRayThrough(const QPointF& position) const;
-    // 点选的候选条件：只要隐藏的或只要可见的。没有模型、或装配树还没跟上时为空
-    std::function<bool(std::size_t part, std::size_t instance)> pickCandidates(bool amongHidden) const;
+    // 点选的候选条件：只要这一组的。没有模型、装配树还没跟上、或者要透明的而一个都没有时为空
+    std::function<bool(std::size_t part, std::size_t instance)> pickCandidates(PickGroup group) const;
 
     // 触摸，以及 touchInput 时当作手指的鼠标左键
     void updateGesture(const std::vector<TouchPoint>& points);

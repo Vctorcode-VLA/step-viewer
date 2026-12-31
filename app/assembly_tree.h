@@ -34,6 +34,7 @@ struct AssemblyRow {
         SwatchColorRole,
         HiddenRole,
         SelectedRole,
+        IsTransparentRole,
         MatchStartRole,
         MatchLengthRole,
     };
@@ -48,6 +49,7 @@ struct AssemblyRow {
     QColor swatchColor = Qt::transparent; // 零件行的色块；子装配没有色块，是透明的
     bool hidden = false;
     bool selected = false; // 自己在选中集合里
+    bool isTransparent = false; // 只有零件行会是 true
     int matchStart = 0;
     int matchLength = 0; // 没有匹配时为 0
 
@@ -75,6 +77,8 @@ class AssemblyTree : public QObject {
     Q_PROPERTY(int selectionOccurrence READ selectionOccurrence NOTIFY stateChanged)
     // 算选中的实例全部已隐藏；没有选中时为 false
     Q_PROPERTY(bool selectionAllHidden READ selectionAllHidden NOTIFY stateChanged)
+    // 算选中的实例全部透明；没有选中时为 false
+    Q_PROPERTY(bool selectionAllTransparent READ selectionAllTransparent NOTIFY stateChanged)
     Q_PROPERTY(bool isolating READ isolating NOTIFY stateChanged)
     Q_PROPERTY(QString isolateLabel READ isolateLabel NOTIFY stateChanged) // 没有孤立时为空
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY stateChanged)
@@ -98,6 +102,11 @@ public:
     QString selectionLabel() const;
     int selectionOccurrence() const;
     bool selectionAllHidden() const { return hasSelection() && m_state.selectedShownCount() == 0; }
+    bool selectionAllTransparent() const
+    {
+        return hasSelection()
+            && m_state.selectedTransparentCount() == m_state.selectedShownCount() + m_state.selectedHiddenCount();
+    }
     bool isolating() const { return m_state.isIsolating(); }
     QString isolateLabel() const { return QString::fromStdString(m_state.isolateLabel()); }
     bool canUndo() const { return m_state.canUndo(); }
@@ -113,6 +122,7 @@ public:
     Q_INVOKABLE QList<int> selectedParts() const;
     Q_INVOKABLE void setHidden(int node, bool hidden);
     Q_INVOKABLE void setSelectionHidden(bool hidden);
+    Q_INVOKABLE void setSelectionTransparent(bool transparent);
     Q_INVOKABLE void isolateSelection();
     Q_INVOKABLE void exitIsolate();
     Q_INVOKABLE void showAll();
@@ -155,7 +165,7 @@ private:
     AssemblyState m_state;
     std::shared_ptr<const InstanceDisplay> m_display;
 
-    QList<AssemblyRow> m_nodeRows;  // 各节点的行里不随选择、隐藏、展开和搜索变化的内容
+    QList<AssemblyRow> m_nodeRows;  // 各节点的行里不随选择、隐藏、透明、展开和搜索变化的内容
     std::vector<char> m_isExpanded; // 按节点
     QString m_searchText;
     int m_matchCount = 0;

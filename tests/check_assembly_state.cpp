@@ -1,4 +1,4 @@
-// 检查装配树的状态：子装配的隐藏和选中作用于它下面的全部实例，退出孤立后恰好恢复，撤回和重做能完整恢复隐藏和孤立。不依赖 Qt。
+// 检查装配树的状态：子装配的隐藏和选中作用于它下面的全部实例，退出孤立后恰好恢复，撤回和重做能完整恢复隐藏、透明和孤立。不依赖 Qt。
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -13,6 +13,7 @@ using Flags = std::vector<std::uint8_t>;
 
 constexpr std::uint8_t kHidden = InstanceHidden;
 constexpr std::uint8_t kSelected = InstanceSelected;
+constexpr std::uint8_t kTransparent = InstanceTransparent;
 
 // 节点序号。零件 0 的实例依次在外层组件、内层组件和根下，零件 1 的在内层组件和根下，
 // 所以 flags 的顺序（kBolt1、kBolt2、kBolt3、kPlate1、kPlate2）与节点的先序不同
@@ -182,12 +183,52 @@ bool UndoesAndRedoes()
     return Expect(steps == 100 && state.flags() == afterFirstStep, "超出 100 步时丢掉的不是最早的一步");
 }
 
+bool MakesSubassemblyTransparent()
+{
+    AssemblyState state;
+    state.setModel(MakeModel());
+    state.setHidden(kPlate1, true);
+    state.select(kInner, false);
+    state.setSelectionTransparent(true);
+    constexpr std::uint8_t both = kSelected | kTransparent;
+    if (!Expect(state.flags() == Flags{0, both, 0, both | kHidden, 0}, "子装配设透明后的显示状态不对")
+        || !Expect(state.hiddenCount() == 1, "设透明改了隐藏计数")) {
+        return false;
+    }
+    state.setSelectionTransparent(false);
+    return Expect(state.flags() == Flags{0, kSelected, 0, kSelected | kHidden, 0}, "取消透明后没有恢复");
+}
+
+bool UndoesAndRedoesTransparent()
+{
+    const Flags allOpaque = {0, 0, 0, 0, 0};
+    const Flags bolt3Transparent = {0, 0, kTransparent, 0, 0};
+    AssemblyState state;
+    state.setModel(MakeModel());
+    state.select(kBolt3, false);
+    state.setSelectionTransparent(true);
+    state.setSelectionTransparent(true); // 已经透明，不记步骤
+    state.clearSelection();
+    state.undo();
+    if (!Expect(state.flags() == allOpaque, "撤回设透明后没有恢复原样")
+        || !Expect(!state.canUndo(), "对已透明的零件再设透明增加了步骤")) {
+        return false;
+    }
+    state.redo();
+    if (!Expect(state.flags() == bolt3Transparent, "重做后没有重新透明")) {
+        return false;
+    }
+    state.showAll();
+    return Expect(state.flags() == bolt3Transparent, "“显示全部”清掉了透明");
+}
+
 } // namespace
 
 int main()
 {
     const bool isPassed = HidesSubassembly() && SelectsSubassembly() && ReportsOnlySelectedNode()
-        && RestoresAfterIsolate() && UndoesAndRedoes();
+        && RestoresAfterIsolate() && UndoesAndRedoes() && MakesSubassemblyTransparent()
+        && UndoesAndRedoesTransparent();
     std::puts(isPassed ? "通过" : "未通过");
     return isPassed ? 0 : 1;
 }

@@ -102,10 +102,21 @@ Rectangle {
             width: Theme.chipSize
             height: Theme.chipSize
             radius: Theme.chipRadius
-            color: root.model.swatchColor
+            color: root.model.isTransparent ? "transparent" : root.model.swatchColor
             border.width: Theme.lineWidth
             border.color: Theme.chipBorder
             opacity: root.isHidden ? Theme.chipHiddenOpacity : 1
+
+            // 透明的零件画成空心：外面一圈边框不变，颜色与面板接近时也看得出，里面一圈是色块的颜色
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Theme.lineWidth
+                visible: root.model.isTransparent
+                radius: Theme.chipRadius - Theme.lineWidth
+                color: "transparent"
+                border.width: 2 * Theme.lineWidth
+                border.color: root.model.swatchColor
+            }
         }
     }
 

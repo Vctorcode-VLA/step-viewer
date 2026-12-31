@@ -13,7 +13,8 @@ bool AssemblyRow::operator==(const AssemblyRow& other) const
     return key == other.key && name == other.name && unnamed == other.unnamed && occurrence == other.occurrence
         && depth == other.depth && isAssembly == other.isAssembly && expanded == other.expanded
         && swatchColor == other.swatchColor && hidden == other.hidden && selected == other.selected
-        && matchStart == other.matchStart && matchLength == other.matchLength;
+        && matchStart == other.matchStart && matchLength == other.matchLength
+        && isTransparent == other.isTransparent;
 }
 
 QVariant AssemblyRow::value(int role) const
@@ -39,6 +40,8 @@ QVariant AssemblyRow::value(int role) const
         return hidden;
     case SelectedRole:
         return selected;
+    case IsTransparentRole:
+        return isTransparent;
     case MatchStartRole:
         return matchStart;
     case MatchLengthRole:
@@ -54,7 +57,8 @@ QHash<int, QByteArray> AssemblyRow::roleNames()
             {DepthRole, "depth"},           {IsAssemblyRole, "isAssembly"},
             {ExpandedRole, "expanded"},     {SwatchColorRole, "swatchColor"},
             {HiddenRole, "hidden"},         {SelectedRole, "selected"},
-            {MatchStartRole, "matchStart"}, {MatchLengthRole, "matchLength"}};
+            {MatchStartRole, "matchStart"}, {MatchLengthRole, "matchLength"},
+            {IsTransparentRole, "isTransparent"}};
 }
 
 AssemblyTree::AssemblyTree(QObject* parent) : QObject(parent) {}
@@ -158,6 +162,12 @@ void AssemblyTree::setHidden(int node, bool hidden)
 void AssemblyTree::setSelectionHidden(bool hidden)
 {
     m_state.setSelectionHidden(hidden);
+    publishState();
+}
+
+void AssemblyTree::setSelectionTransparent(bool transparent)
+{
+    m_state.setSelectionTransparent(transparent);
     publishState();
 }
 
@@ -325,6 +335,7 @@ void AssemblyTree::refreshRows()
         row.expanded = expanded;
         row.hidden = m_state.isHidden(node);
         row.selected = m_state.isInSelection(node);
+        row.isTransparent = m_state.isTransparent(node);
         if (matchStart >= 0) {
             row.matchStart = int(matchStart);
             row.matchLength = int(search.size());

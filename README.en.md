@@ -96,10 +96,10 @@ On Windows the view controls match the SolidWorks defaults:
 | Shift + middle drag, or scroll wheel | Zoom |
 | Double-click the middle button, or F | Fit to window |
 | Ctrl + 1 to 7 | Front, back, left, right, top, bottom, isometric |
-| Click a part or a row in the tree | Select. Ctrl + click adds to the selection |
-| Right-click | Menu: hide or show, isolate, zoom to selection, add to a machining list, show all |
+| Click a part or a row in the tree | Select. Ctrl + click adds to the selection. A click passes through transparent parts; Shift + click selects one |
+| Right-click | Menu: hide or show, isolate, make transparent or opaque, zoom to selection, add to a machining list, show all |
 | Tab with the cursor over a part | Hide that part. Shift + Tab shows it again |
-| Ctrl + Z, Ctrl + Y | Undo and redo hide, show and isolate |
+| Ctrl + Z, Ctrl + Y | Undo and redo hide, show, transparency and isolate |
 
 On Android:
 
@@ -115,7 +115,7 @@ On Android:
 
 - The first open of a large file is slow. On a phone, a 112 MB file took about 47 seconds and a 309 MB file about 4 minutes, using about 3.6 GB of memory.
 - The Android version has been tested on one phone only.
-- Transparency, layer colors and colors assigned to a single deep instance in an assembly are not read.
+- Transparency stored in the file, layer colors and colors assigned to a single deep instance in an assembly are not read.
 - Measurements on free-form surfaces and curved edges are approximations computed from the display mesh.
 
 ## Building and details

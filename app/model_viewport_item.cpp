@@ -310,7 +310,8 @@ void ModelViewportItem::zoomToSelection()
     for (const ModelPart& part : m_model->parts) {
         const std::array<double, 6>& b = part.bbox;
         for (const std::array<double, 12>& m : part.instances) {
-            if (display->flags[index++] != InstanceSelected) { // 没有选中，或者选中但隐藏
+            // 没有选中，或者选中但隐藏
+            if ((display->flags[index++] & (InstanceHidden | InstanceSelected)) != InstanceSelected) {
                 continue;
             }
             for (int corner = 0; corner < 8; ++corner) {
@@ -490,9 +491,9 @@ void ModelViewportItem::setCursorInView(bool isInside)
     }
 }
 
-std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool amongHidden) const
+std::optional<PickHit> ModelViewportItem::pickInGroup(const QPointF& position, PickGroup group) const
 {
-    const auto isCandidate = pickCandidates(amongHidden);
+    const auto isCandidate = pickCandidates(group);
     if (!isCandidate) {
         return std::nullopt;
     }
@@ -501,17 +502,38 @@ std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool a
     return PickInstance(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr);
 }
 
+std::optional<PickHit> ModelViewportItem::pickAt(const QPointF& position, bool amongHidden) const
+{
+    if (amongHidden) {
+        return pickInGroup(position, PickGroup::Hidden);
+    }
+    const std::optional<PickHit> hit = pickInGroup(position, PickGroup::Opaque);
+    return hit ? hit : pickInGroup(position, PickGroup::Transparent);
+}
+
 std::optional<EntityHit> ModelViewportItem::pickEntityAt(const QPointF& position, double snapScale) const
 {
-    const auto isCandidate = pickCandidates(false);
-    if (!isCandidate) {
+    const auto isOpaque = pickCandidates(PickGroup::Opaque);
+    if (!isOpaque) {
         return std::nullopt;
     }
     const ViewRay ray = worldRayThrough(position);
     const std::optional<ClipPlane> clip = sectionPlane();
     const double snapUnit = m_camera.worldPerPixel() * snapScale;
-    return PickEntity(*m_model, ray.origin, ray.direction, isCandidate, clip ? &*clip : nullptr,
-                      kVertexSnapPixels * snapUnit, kEdgeSnapPixels * snapUnit);
+    const ClipPlane* const clipPlane = clip ? &*clip : nullptr;
+    const auto pickAmong = [&](const auto& isCandidate) {
+        return PickEntity(*m_model, ray.origin, ray.direction, isCandidate, clipPlane,
+                          kVertexSnapPixels * snapUnit, kEdgeSnapPixels * snapUnit);
+    };
+    if (const std::optional<EntityHit> hit = pickAmong(isOpaque)) {
+        return hit;
+    }
+    const auto isTransparent = pickCandidates(PickGroup::Transparent);
+    // PickEntity 命中不透明零件的截面时也返回空，这时不能选到被截面挡住的透明零件
+    if (!isTransparent || PickInstance(*m_model, ray.origin, ray.direction, isOpaque, clipPlane)) {
+        return std::nullopt;
+    }
+    return pickAmong(isTransparent);
 }
 
 ViewRay ModelViewportItem::worldRayThrough(const QPointF& position) const
@@ -524,11 +546,16 @@ ViewRay ModelViewportItem::worldRayThrough(const QPointF& position) const
 }
 
 std::function<bool(std::size_t part, std::size_t instance)>
-ModelViewportItem::pickCandidates(bool amongHidden) const
+ModelViewportItem::pickCandidates(PickGroup group) const
 {
     const std::shared_ptr<const InstanceDisplay> display = instanceDisplay();
     if (!m_model || !display || display->model != m_model) {
         return nullptr;
+    }
+    if (group == PickGroup::Transparent
+        && std::none_of(display->flags.begin(), display->flags.end(),
+                        [](std::uint8_t flags) { return flags & InstanceTransparent; })) {
+        return nullptr; // 免得白求一次交
     }
     std::vector<std::size_t> firstInstances; // 各零件的第一个实例在 flags 里的序号
     firstInstances.reserve(m_model->parts.size());
@@ -537,10 +564,14 @@ ModelViewportItem::pickCandidates(bool amongHidden) const
         firstInstances.push_back(instanceCount);
         instanceCount += part.instances.size();
     }
-    return [display, firstInstances = std::move(firstInstances), amongHidden](std::size_t part,
-                                                                              std::size_t instance) {
-        const bool isHidden = display->flags[firstInstances[part] + instance] & InstanceHidden;
-        return isHidden == amongHidden;
+    return [display, firstInstances = std::move(firstInstances), group](std::size_t part,
+                                                                        std::size_t instance) {
+        const std::uint8_t flags = display->flags[firstInstances[part] + instance];
+        if (flags & InstanceHidden) {
+            return group == PickGroup::Hidden;
+        }
+        return group == PickGroup::Visible
+            || group == (flags & InstanceTransparent ? PickGroup::Transparent : PickGroup::Opaque);
     };
 }
 
@@ -623,13 +654,21 @@ void ModelViewportItem::mouseReleaseEvent(QMouseEvent* event)
         m_measure->click(m_model, pickEntityAt(event->position()));
     } else if (event->button() == Qt::LeftButton && m_assembly) {
         const bool isToggle = event->modifiers() & Qt::ControlModifier;
-        if (const std::optional<PickHit> hit = pickAt(event->position(), false)) {
+        // 与 SolidWorks 一致：按住 Shift 时不穿过透明的零件，选看到的最前面一个
+        const std::optional<PickHit> hit = event->modifiers() & Qt::ShiftModifier
+            ? pickInGroup(event->position(), PickGroup::Visible)
+            : pickAt(event->position(), false);
+        if (hit) {
             m_assembly->selectInstance(hit->part, hit->instance, isToggle);
         } else if (!isToggle) {
             m_assembly->clearSelection();
         }
     } else if (event->button() == Qt::RightButton) {
-        const std::optional<PickHit> hit = pickAt(event->position(), false);
+        // 最前面的是已经选中的透明零件时，菜单针对它；否则与单击一样穿过透明的
+        std::optional<PickHit> hit = pickInGroup(event->position(), PickGroup::Visible);
+        if (!hit || !m_assembly->isSelected(m_assembly->nodeForInstance(hit->part, hit->instance))) {
+            hit = pickAt(event->position(), false);
+        }
         emit contextMenuRequested(event->position(),
                                   hit ? m_assembly->nodeForInstance(hit->part, hit->instance) : -1);
     }

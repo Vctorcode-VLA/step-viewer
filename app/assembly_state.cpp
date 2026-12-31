@@ -37,6 +37,7 @@ void AssemblyState::setModel(std::shared_ptr<const LoadedModel> model)
     }
     m_inSelection.assign(nodes.size(), 0);
     m_isHidden.assign(instanceCount, 0);
+    m_isTransparent.assign(instanceCount, 0);
     refresh();
 }
 
@@ -110,6 +111,27 @@ void AssemblyState::setSelectionHidden(bool hidden)
     recordStep(std::move(before));
 }
 
+void AssemblyState::setSelectionTransparent(bool transparent)
+{
+    Snapshot before = takeSnapshot();
+    for (std::size_t i = 0; i < m_flags.size(); ++i) {
+        if (m_flags[i] & InstanceSelected) {
+            m_isTransparent[i] = transparent;
+        }
+    }
+    refresh();
+    recordStep(std::move(before));
+}
+
+bool AssemblyState::isTransparent(int node) const
+{
+    if (!isValid(node)) {
+        return false;
+    }
+    const AssemblyNode& source = m_model->nodes[node];
+    return source.part >= 0 && m_isTransparent[m_firstInstances[source.part] + source.instance];
+}
+
 void AssemblyState::isolateSelection()
 {
     if (!hasSelection()) {
@@ -169,12 +191,13 @@ void AssemblyState::redo()
 
 AssemblyState::Snapshot AssemblyState::takeSnapshot() const
 {
-    return {m_isHidden, m_isIsolating, m_hiddenBeforeIsolate, m_isolateLabel};
+    return {m_isHidden, m_isIsolating, m_hiddenBeforeIsolate, m_isolateLabel, m_isTransparent};
 }
 
 void AssemblyState::recordStep(Snapshot before)
 {
-    if (before.isHidden == m_isHidden && before.isIsolating == m_isIsolating) {
+    if (before.isHidden == m_isHidden && before.isIsolating == m_isIsolating
+        && before.isTransparent == m_isTransparent) {
         return;
     }
     m_undoSteps.push_back(std::move(before));
@@ -195,6 +218,7 @@ void AssemblyState::restoreStep(std::vector<Snapshot>& from, std::vector<Snapsho
     m_isIsolating = step.isIsolating;
     m_hiddenBeforeIsolate = std::move(step.hiddenBeforeIsolate);
     m_isolateLabel = std::move(step.isolateLabel);
+    m_isTransparent = std::move(step.isTransparent);
     from.pop_back();
     refresh();
 }
@@ -207,6 +231,7 @@ void AssemblyState::refresh()
     m_hiddenCount = 0;
     m_selectedShownCount = 0;
     m_selectedHiddenCount = 0;
+    m_selectedTransparentCount = 0;
     for (int node = 0; node < nodeCount(); ++node) { // 上级在前
         const AssemblyNode& source = m_model->nodes[node];
         if (source.parent >= 0 && m_isSelected[source.parent]) {
@@ -218,11 +243,14 @@ void AssemblyState::refresh()
         const std::size_t instance = m_firstInstances[source.part] + source.instance;
         const bool hidden = m_isHidden[instance];
         const bool selected = m_isSelected[node];
-        m_flags[instance] = std::uint8_t((hidden ? InstanceHidden : 0) | (selected ? InstanceSelected : 0));
+        const bool transparent = m_isTransparent[instance];
+        m_flags[instance] = std::uint8_t((hidden ? InstanceHidden : 0) | (selected ? InstanceSelected : 0)
+                                         | (transparent ? InstanceTransparent : 0));
         m_shownCounts[node] = hidden ? 0 : 1;
         m_hiddenCount += hidden;
         m_selectedShownCount += selected && !hidden;
         m_selectedHiddenCount += selected && hidden;
+        m_selectedTransparentCount += selected && transparent;
     }
     for (int node = nodeCount() - 1; node >= 0; --node) {
         const int parent = m_model->nodes[node].parent;
